@@ -1,0 +1,5 @@
+node_modules/
+safebite.db
+safebite.db-shm
+safebite.db-wal
+*.log

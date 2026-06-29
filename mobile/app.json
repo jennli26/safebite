@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "SafeBite",
+    "slug": "safebite",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#0ea5e9"
+    },
+    "assetBundlePatterns": ["**/*"],
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "SafeBite uses the camera to scan product barcodes."
+      }
+    },
+    "android": {
+      "permissions": ["CAMERA"],
+      "package": "com.safebite.app"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "SafeBite uses the camera to scan product barcodes."
+        }
+      ]
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "safebite-server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "SafeBite backend - barcode-first allergy checker API (spec sections 10-12)",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js",
+    "seed": "node db.js --seed"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.0"
+  }
+}
