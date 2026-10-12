@@ -1,7 +1,7 @@
 # SafeBite — Barcode Allergy Checker (Frontend)
 
 A mobile-first React frontend implementing the
-[SafeBite product spec](../safebite_barcode_allergy_checker_spec.md). It lets users
+[SafeBite product spec](safebite_barcode_allergy_checker_spec.md). It lets users
 scan a packaged-food barcode, look the product up in **Open Food Facts**, confirm
 the match, and get an allergy risk result based on their profile.
 
@@ -23,6 +23,7 @@ still persist client-side in `localStorage` (no auth in the MVP) and are sent
 inline to the check endpoints.
 
 ## Getting started
+**sample bar code to use: 036000291452**. It contains penuts.
 
 Run the backend and frontend together (two terminals):
 

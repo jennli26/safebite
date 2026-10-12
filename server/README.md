@@ -69,9 +69,113 @@ and the full synonym dictionary.
 
 ## Data model
 
-SQLite tables mirror spec §10: `users`, `profiles`, `products` (lookup cache),
-`allergens`, `allergen_terms` (synonym dictionary), `check_results`. The schema
-maps directly onto the recommended PostgreSQL design.
+The database defaults to `server/safebite.db`. Set `SAFEBITE_DB` to use another
+path. SQLite foreign-key enforcement and write-ahead logging (WAL) are enabled
+when the backend opens the database.
+
+Tables mirror spec §10 and map directly onto the recommended PostgreSQL design.
+All identifiers and timestamps are stored as `TEXT`; timestamps use ISO 8601.
+Boolean values use SQLite integers (`0` or `1`), and array/object values use
+JSON-encoded `TEXT`.
+
+### `users`
+
+Optional account owner for one or more profiles. Authentication is outside the
+MVP, so this table may be empty.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `TEXT` | Primary key | User identifier |
+| `email` | `TEXT` | Unique, nullable | User email address |
+| `created_at` | `TEXT` | Not null | Creation timestamp |
+
+### `profiles`
+
+Stores an allergy profile. The seeded anonymous profile has a null `user_id`.
+
+| Column | Type | Constraints / default | Description |
+|--------|------|-----------------------|-------------|
+| `id` | `TEXT` | Primary key | Profile identifier |
+| `user_id` | `TEXT` | Nullable foreign key → `users.id`, cascade delete | Owning user |
+| `profile_name` | `TEXT` | Not null | Display name |
+| `allergies` | `TEXT` | Not null, default `[]` | JSON array of `allergens.id` values |
+| `custom_allergies` | `TEXT` | Not null, default `[]` | JSON array of custom allergy definitions |
+| `risk_level` | `TEXT` | Not null, default `strict` | Matching sensitivity |
+| `include_traces` | `INTEGER` | Not null, default `1` | Whether cross-contact warnings count |
+| `created_at` | `TEXT` | Not null | Creation timestamp |
+
+### `products`
+
+Caches product data returned by Open Food Facts.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `barcode` | `TEXT` | Primary key | UPC, EAN, or GTIN barcode |
+| `product_name` | `TEXT` | Nullable | Product name |
+| `brand` | `TEXT` | Nullable | Brand name |
+| `ingredients_text` | `TEXT` | Nullable | Ingredient list used for matching |
+| `allergen_statement` | `TEXT` | Nullable | Declared “contains” allergens |
+| `traces_statement` | `TEXT` | Nullable | Cross-contact or “may contain” statement |
+| `image_url` | `TEXT` | Nullable | Product image URL |
+| `country` | `TEXT` | Nullable | Product market or country |
+| `data_source` | `TEXT` | Nullable | Origin of the product data |
+| `last_updated` | `TEXT` | Nullable | Source record update timestamp |
+| `cached_at` | `TEXT` | Not null | Cache insertion/update timestamp |
+
+### `allergens`
+
+Canonical allergens available for profile selection and matching.
+
+| Column | Type | Constraints | Description |
+|--------|------|-------------|-------------|
+| `id` | `TEXT` | Primary key | Stable allergen identifier such as `peanut` |
+| `name` | `TEXT` | Not null | Display name |
+| `category` | `TEXT` | Nullable | Classification such as `major_us_allergen` |
+
+### `allergen_terms`
+
+Synonym dictionary used by the matching engine. `allergen_id` logically refers
+to `allergens.id`; the current SQLite schema does not enforce that relationship
+with a foreign-key constraint.
+
+| Column | Type | Constraints / default | Description |
+|--------|------|-----------------------|-------------|
+| `id` | `TEXT` | Primary key | Dictionary-term identifier |
+| `term` | `TEXT` | Not null | Ingredient text to match |
+| `allergen_id` | `TEXT` | Not null, indexed | Canonical allergen identifier |
+| `match_type` | `TEXT` | Not null, default `contains` | Matching strategy |
+| `risk_level` | `TEXT` | Not null, default `high` | Risk assigned to a match |
+| `created_at` | `TEXT` | Not null | Creation timestamp |
+
+### `check_results`
+
+Audit history for barcode and manually entered ingredient checks.
+`profile_id` and `barcode` are optional logical references to `profiles.id` and
+`products.barcode`; they are not enforced as foreign keys so anonymous/manual
+checks can be retained.
+
+| Column | Type | Constraints / default | Description |
+|--------|------|-----------------------|-------------|
+| `id` | `TEXT` | Primary key | Check identifier |
+| `profile_id` | `TEXT` | Nullable, indexed | Profile used for the check |
+| `barcode` | `TEXT` | Nullable | Checked product barcode |
+| `result` | `TEXT` | Not null | Result classification |
+| `matched_allergens` | `TEXT` | Not null, default `[]` | JSON array of match details |
+| `warnings` | `TEXT` | Not null, default `[]` | JSON array of warnings |
+| `created_at` | `TEXT` | Not null | Check timestamp |
+
+### Relationships
+
+```text
+users 1 ── 0..* profiles
+profiles 1 ── 0..* check_results  (logical)
+products 1 ── 0..* check_results  (logical)
+allergens 1 ── 0..* allergen_terms (logical)
+```
+
+The schema is created idempotently at startup. Initial seeding inserts the nine
+major allergens, their synonym dictionary, and `profile_default` only when the
+corresponding tables are empty.
 
 ## Matching logic
 
