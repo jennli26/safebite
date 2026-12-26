@@ -6,11 +6,34 @@
 //   GET  /api/check/history      recent check results (spec section 14, v1.1)
 
 import { Router } from 'express'
-import db from '../db.js'
-import { makeId } from '../db.js'
-import { lookupProduct, getCachedProduct, LOOKUP_STATUS } from '../services/productService.js'
-import { checkAllergens, normalizeText } from '../services/matcher.js'
-import { getProfile, allProfileAllergies } from './profiles.js'
+import db from '../db.ts'
+import { makeId } from '../db.ts'
+import { lookupProduct, getCachedProduct, LOOKUP_STATUS } from '../services/productService.ts'
+import { checkAllergens, normalizeText } from '../services/matcher.ts'
+import { getProfile, allProfileAllergies } from './profiles.ts'
+import type { CheckResultRow } from '../db-types.ts'
+import type {
+  AllergyContext,
+  BarcodeCheckRequest,
+  BarcodeCheckResponse,
+  CheckHistoryResponse,
+  CheckResponse,
+  CheckResult,
+  ConfirmCheckRequest,
+  ConfirmCheckResponse,
+  ErrorResponse,
+  IngredientsCheckRequest,
+  LookupFailedResponse,
+  RiskLevel,
+  StoredProfile
+} from '../../shared/api-types.ts'
+
+interface ResolvedContext {
+  allergies: string[]
+  riskLevel: RiskLevel
+  includeTraces: boolean
+  profile: StoredProfile | null
+}
 
 const router = Router()
 
@@ -22,7 +45,7 @@ const LOOKUP_ERROR_MSG =
 
 // Resolve the allergy context from a profile_id, falling back to inline fields
 // so anonymous clients can still run checks (spec section 7.4).
-function resolveAllergyContext(body) {
+function resolveAllergyContext(body: AllergyContext): ResolvedContext {
   if (body.profile_id) {
     const profile = getProfile(body.profile_id)
     if (profile) {
@@ -42,7 +65,15 @@ function resolveAllergyContext(body) {
   }
 }
 
-function persistResult({ profileId, barcode, result }) {
+function persistResult({
+  profileId,
+  barcode,
+  result
+}: {
+  profileId?: string
+  barcode?: string | null
+  result: CheckResult
+}): string {
   const id = makeId('check')
   db.prepare(
     `INSERT INTO check_results (id, profile_id, barcode, result, matched_allergens, warnings, created_at)
@@ -60,7 +91,7 @@ function persistResult({ profileId, barcode, result }) {
 }
 
 // --- POST /api/check/barcode ---------------------------------------------
-router.post('/barcode', async (req, res) => {
+router.post<{}, BarcodeCheckResponse | ErrorResponse, Partial<BarcodeCheckRequest>>('/barcode', async (req, res) => {
   const { barcode } = req.body || {}
   if (!barcode || !String(barcode).trim()) {
     return res.status(400).json({ status: 'invalid_request', error: 'barcode is required' })
@@ -90,7 +121,11 @@ router.post('/barcode', async (req, res) => {
 })
 
 // --- POST /api/check/confirm ---------------------------------------------
-router.post('/confirm', async (req, res) => {
+router.post<
+  {},
+  ConfirmCheckResponse | LookupFailedResponse | ErrorResponse,
+  Partial<ConfirmCheckRequest>
+>('/confirm', async (req, res) => {
   const { barcode, user_confirmed_product } = req.body || {}
   if (!barcode || !String(barcode).trim()) {
     return res.status(400).json({ error: 'barcode is required' })
@@ -144,7 +179,7 @@ router.post('/confirm', async (req, res) => {
 })
 
 // --- POST /api/check/ingredients -----------------------------------------
-router.post('/ingredients', (req, res) => {
+router.post<{}, CheckResponse | ErrorResponse, Partial<IngredientsCheckRequest>>('/ingredients', (req, res) => {
   const body = req.body || {}
   const ingredientsText = body.ingredients_text || ''
   if (!normalizeText(ingredientsText)) {
@@ -179,14 +214,18 @@ router.post('/ingredients', (req, res) => {
 })
 
 // --- GET /api/check/history ----------------------------------------------
-router.get('/history', (req, res) => {
+router.get<{}, CheckHistoryResponse | ErrorResponse>('/history', (req, res) => {
   const { profile_id } = req.query
-  const limit = Math.min(parseInt(req.query.limit, 10) || 25, 100)
-  const rows = profile_id
+  // Repeated query params arrive as arrays; reject rather than ignore the filter.
+  if (profile_id !== undefined && typeof profile_id !== 'string') {
+    return res.status(400).json({ error: 'profile_id must be a single value' })
+  }
+  const limit = Math.min(parseInt(String(req.query.limit), 10) || 25, 100)
+  const rows = (profile_id
     ? db
         .prepare('SELECT * FROM check_results WHERE profile_id = ? ORDER BY created_at DESC LIMIT ?')
         .all(profile_id, limit)
-    : db.prepare('SELECT * FROM check_results ORDER BY created_at DESC LIMIT ?').all(limit)
+    : db.prepare('SELECT * FROM check_results ORDER BY created_at DESC LIMIT ?').all(limit)) as unknown as CheckResultRow[]
 
   res.json({
     history: rows.map((r) => ({

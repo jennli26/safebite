@@ -5,11 +5,17 @@ spec (`../../safebite_barcode_allergy_checker_spec.md`, sections 10–12).
 
 ## Run
 
+Requires Node.js 22.18 or later, which runs the TypeScript sources directly (there
+is no build step).
+
 ```bash
 cd safebite/server
 npm install
 npm start          # http://localhost:4000
 ```
+
+Run `npm run typecheck` to check types and `npm test` to run the tests. API types
+shared with the clients live in `../shared/api-types.ts`.
 
 Set `PORT` to change the port. The SQLite database (`safebite.db`) is created and
 seeded automatically on first start (9 major allergens + synonym dictionary +
@@ -179,7 +185,7 @@ corresponding tables are empty.
 
 ## Matching logic
 
-`services/matcher.js` implements the 7-step matching engine (spec §11): normalize
+`services/matcher.ts` implements the 7-step matching engine (spec §11): normalize
 text, match the dictionary against ingredients and the "Contains" statement,
 detect cross-contact warnings, and resolve the result by priority order. Strict
 risk level honors "may contain" warnings (recommended default).

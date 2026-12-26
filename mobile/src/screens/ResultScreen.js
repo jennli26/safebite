@@ -4,7 +4,7 @@ import { ui } from '../theme'
 import PrimaryButton from '../components/PrimaryButton'
 import Disclaimer from '../components/Disclaimer'
 
-// Keys must match the backend result values (RESULT in server/services/matcher.js).
+// Keys must match the backend result values (RESULT in server/services/matcher.ts).
 const STYLES = {
   contains_allergen: { bg: '#dc2626', icon: '⛔' },
   possible_risk: { bg: '#f59e0b', icon: '⚠️' },

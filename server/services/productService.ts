@@ -3,7 +3,8 @@
 // Returns a normalized Product plus a status describing the outcome. Successful
 // lookups are cached in the products table so repeat scans avoid a round trip.
 
-import db from '../db.js'
+import db from '../db.ts'
+import type { LookupStatus, Product } from '../../shared/api-types.ts'
 
 const OFF_BASE = 'https://world.openfoodfacts.org/api/v2/product'
 
@@ -11,6 +12,33 @@ export const LOOKUP_STATUS = {
   FOUND: 'product_found',
   NOT_FOUND: 'product_not_found',
   ERROR: 'lookup_error'
+} as const satisfies Record<string, LookupStatus>
+
+export type LookupResult =
+  | { status: typeof LOOKUP_STATUS.FOUND; product: Product; from_cache?: boolean }
+  | { status: typeof LOOKUP_STATUS.NOT_FOUND }
+  | { status: typeof LOOKUP_STATUS.ERROR }
+
+// The subset of the Open Food Facts product we request via FIELDS.
+interface OffProduct {
+  product_name?: string
+  product_name_en?: string
+  brands?: string
+  ingredients_text?: string
+  ingredients_text_en?: string
+  allergens_tags?: string[]
+  allergens?: string
+  traces_tags?: string[]
+  traces?: string
+  image_front_url?: string
+  image_url?: string
+  countries?: string
+  last_modified_t?: number
+}
+
+interface OffResponse {
+  status?: number
+  product?: OffProduct
 }
 
 const FIELDS = [
@@ -19,7 +47,7 @@ const FIELDS = [
   'traces', 'image_front_url', 'image_url', 'countries', 'last_modified_t'
 ].join(',')
 
-function formatTagList(tags, fallback) {
+function formatTagList(tags: string[] | undefined, fallback: string | undefined): string {
   if (Array.isArray(tags) && tags.length) {
     const names = tags.map((t) => t.replace(/^[a-z]{2}:/, '').replace(/-/g, ' '))
     return names.join(', ')
@@ -27,7 +55,7 @@ function formatTagList(tags, fallback) {
   return fallback || ''
 }
 
-function mapProduct(barcode, p) {
+function mapProduct(barcode: string, p: OffProduct): Product {
   const ingredients = p.ingredients_text_en || p.ingredients_text || ''
   return {
     barcode,
@@ -45,7 +73,7 @@ function mapProduct(barcode, p) {
   }
 }
 
-function cacheProduct(product) {
+function cacheProduct(product: Product): void {
   db.prepare(
     `INSERT INTO products
        (barcode, product_name, brand, ingredients_text, allergen_statement,
@@ -66,14 +94,16 @@ function cacheProduct(product) {
   ).run({ ...product, cached_at: new Date().toISOString() })
 }
 
-export function getCachedProduct(barcode) {
-  const row = db.prepare('SELECT * FROM products WHERE barcode = ?').get(String(barcode).trim())
+export function getCachedProduct(barcode: string): Product | null {
+  const row = db
+    .prepare('SELECT * FROM products WHERE barcode = ?')
+    .get(String(barcode).trim()) as (Product & { cached_at: string }) | undefined
   if (!row) return null
   const { cached_at, ...product } = row
   return product
 }
 
-export async function lookupProduct(barcode) {
+export async function lookupProduct(barcode: string): Promise<LookupResult> {
   const clean = String(barcode || '').trim()
   if (!clean) return { status: LOOKUP_STATUS.NOT_FOUND }
 
@@ -85,7 +115,7 @@ export async function lookupProduct(barcode) {
       if (res.status === 404) return { status: LOOKUP_STATUS.NOT_FOUND }
       return { status: LOOKUP_STATUS.ERROR }
     }
-    const data = await res.json()
+    const data = (await res.json()) as OffResponse
     if (data.status === 0 || !data.product) {
       return { status: LOOKUP_STATUS.NOT_FOUND }
     }

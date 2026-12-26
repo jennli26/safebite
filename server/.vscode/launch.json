@@ -5,7 +5,7 @@
       "type": "node",
       "request": "launch",
       "name": "Launch SafeBite Server",
-      "program": "${workspaceFolder}/index.js",
+      "program": "${workspaceFolder}/index.ts",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
       "skipFiles": ["<node_internals>/**"]

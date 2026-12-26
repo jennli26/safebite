@@ -24,7 +24,7 @@ jobs:
           path: dist
 
   server:
-    name: Server install & syntax check
+    name: Server typecheck & test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -37,5 +37,5 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
-      - run: node --check index.js
+      - run: npm run typecheck
       - run: npm test

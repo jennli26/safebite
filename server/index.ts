@@ -1,16 +1,16 @@
 // SafeBite backend entrypoint (spec sections 12-13).
 //
 // Express API exposing barcode lookup, allergen matching, profiles, and the
-// admin allergen dictionary. Persistence is SQLite (see db.js).
+// admin allergen dictionary. Persistence is SQLite (see db.ts).
 
-import express from 'express'
+import express, { type NextFunction, type Request, type Response } from 'express'
 import cors from 'cors'
 
-import './db.js' // run migrations + seed on startup
-import checkRoutes from './routes/check.js'
-import profileRoutes from './routes/profiles.js'
-import allergenRoutes from './routes/allergens.js'
-import adminRoutes from './routes/admin.js'
+import './db.ts' // run migrations + seed on startup
+import checkRoutes from './routes/check.ts'
+import profileRoutes from './routes/profiles.ts'
+import allergenRoutes from './routes/allergens.ts'
+import adminRoutes from './routes/admin.ts'
 
 const app = express()
 const PORT = process.env.PORT || 4000
@@ -39,7 +39,7 @@ app.use((req, res) => {
 })
 
 // eslint-disable-next-line no-unused-vars
-app.use((err, req, res, next) => {
+app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
   console.error('[safebite] unhandled error:', err)
   res.status(500).json({ error: 'internal_error' })
 })

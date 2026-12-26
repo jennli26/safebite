@@ -4,16 +4,40 @@
 // allergen names from the SQLite database (the spec's source of truth, section
 // 7.6 / 9.6) instead of localStorage.
 
-import db from '../db.js'
+import db from '../db.ts'
+import type { SeedTerm } from '../data/seed.ts'
+import type {
+  CheckResult,
+  CrossContactWarning,
+  HighlightedIngredient,
+  MatchedAllergen,
+  ResultType,
+  RiskLevel
+} from '../../shared/api-types.ts'
+
+type Text = string | null | undefined
+
+export interface CheckAllergensArgs {
+  /** Selected allergen ids for the profile. */
+  allergies?: string[]
+  ingredientsText?: Text
+  /** "Contains: ..." statement. */
+  allergenStatement?: Text
+  /** "May contain ..." statement. */
+  tracesStatement?: Text
+  riskLevel?: RiskLevel
+  /** Honor cross-contact warnings when riskLevel is "custom". */
+  includeTraces?: boolean
+}
 
 export const RESULT = {
   CONTAINS: 'contains_allergen',
   POSSIBLE: 'possible_risk',
   NONE: 'no_match',
   UNAVAILABLE: 'ingredient_unavailable'
-}
+} as const satisfies Record<string, ResultType>
 
-export const RESULT_LABELS = {
+export const RESULT_LABELS: Record<ResultType, string> = {
   [RESULT.CONTAINS]: 'Contains Allergen',
   [RESULT.POSSIBLE]: 'Possible Risk',
   [RESULT.NONE]: 'No Matched Allergen Found',
@@ -31,7 +55,7 @@ const CROSS_CONTACT_PATTERNS = [
 ]
 
 // Step 3: normalize ingredient text into a searchable lowercase form.
-export function normalizeText(text) {
+export function normalizeText(text: Text): string {
   if (!text) return ''
   return text
     .toLowerCase()
@@ -41,24 +65,34 @@ export function normalizeText(text) {
     .trim()
 }
 
-function getDictionary() {
-  return db.prepare('SELECT term, allergen_id AS allergen FROM allergen_terms').all()
+function getDictionary(): SeedTerm[] {
+  return db
+    .prepare('SELECT term, allergen_id AS allergen FROM allergen_terms')
+    .all() as unknown as SeedTerm[]
 }
 
-function getAllergenNames() {
-  const rows = db.prepare('SELECT id, name FROM allergens').all()
+function getAllergenNames(): Map<string, string> {
+  const rows = db.prepare('SELECT id, name FROM allergens').all() as {
+    id: string
+    name: string
+  }[]
   const map = new Map(rows.map((r) => [r.id, r.name]))
   return map
 }
 
-export function allergenName(id) {
-  const map = getAllergenNames()
-  if (map.has(id)) return map.get(id)
+export function allergenName(id: string): string {
+  const name = getAllergenNames().get(id)
+  if (name !== undefined) return name
   return id.charAt(0).toUpperCase() + id.slice(1).replace(/_/g, ' ')
 }
 
-function containsAllergenWord(normalized, allergenId, userAllergens, dictionary) {
-  const matches = []
+function containsAllergenWord(
+  normalized: string,
+  allergenId: string,
+  userAllergens: string[],
+  dictionary: SeedTerm[]
+): string[] {
+  const matches: string[] = []
   for (const entry of dictionary) {
     if (entry.allergen !== allergenId) continue
     if (!userAllergens.includes(allergenId)) continue
@@ -74,8 +108,8 @@ function containsAllergenWord(normalized, allergenId, userAllergens, dictionary)
   )
 }
 
-function extractCrossContact(statements) {
-  const warnings = []
+function extractCrossContact(statements: Text[]): string[] {
+  const warnings: string[] = []
   for (const raw of statements) {
     if (!raw) continue
     const sentences = raw.split(/[.;\n]/)
@@ -90,12 +124,16 @@ function extractCrossContact(statements) {
   return warnings
 }
 
-function buildHighlights(ingredientsText, allergies, dictionary) {
+function buildHighlights(
+  ingredientsText: Text,
+  allergies: string[],
+  dictionary: SeedTerm[]
+): HighlightedIngredient[] {
   if (!ingredientsText) return []
   const parts = ingredientsText.split(/,|;/).map((p) => p.trim()).filter(Boolean)
   return parts.map((part) => {
     const norm = normalizeText(part)
-    let matchedAllergen = null
+    let matchedAllergen: string | null = null
     for (const entry of dictionary) {
       if (!allergies.includes(entry.allergen)) continue
       if (norm.includes(entry.term)) {
@@ -107,14 +145,18 @@ function buildHighlights(ingredientsText, allergies, dictionary) {
   })
 }
 
-function joinNames(names) {
+function joinNames(names: string[]): string {
   if (names.length === 0) return ''
   if (names.length === 1) return names[0]
   if (names.length === 2) return `${names[0]} and ${names[1]}`
   return `${names.slice(0, -1).join(', ')}, and ${names[names.length - 1]}`
 }
 
-function buildMessage(result, matched, warnings) {
+function buildMessage(
+  result: ResultType,
+  matched: MatchedAllergen[] = [],
+  warnings: CrossContactWarning[] = []
+): string {
   switch (result) {
     case RESULT.CONTAINS: {
       const names = [...new Set(matched.map((m) => allergenName(m.allergen)))]
@@ -138,15 +180,6 @@ function buildMessage(result, matched, warnings) {
 
 /**
  * Core matching engine (spec section 11).
- *
- * @param {Object} args
- * @param {string[]} args.allergies   selected allergen ids for the profile
- * @param {string}   args.ingredientsText
- * @param {string}   [args.allergenStatement]  "Contains: ..." statement
- * @param {string}   [args.tracesStatement]    "May contain ..." statement
- * @param {('standard'|'strict'|'custom')} [args.riskLevel]
- * @param {boolean}  [args.includeTraces] honor cross-contact for custom level
- * @returns {Object} check result
  */
 export function checkAllergens({
   allergies = [],
@@ -155,7 +188,7 @@ export function checkAllergens({
   tracesStatement = '',
   riskLevel = 'strict',
   includeTraces = true
-}) {
+}: CheckAllergensArgs): CheckResult {
   const dictionary = getDictionary()
 
   const hasIngredients = normalizeText(ingredientsText).length > 0
@@ -175,8 +208,8 @@ export function checkAllergens({
   const normalizedIngredients = normalizeText(ingredientsText)
   const normalizedStatement = normalizeText(allergenStatement)
 
-  const matchedAllergens = []
-  const seen = new Set()
+  const matchedAllergens: MatchedAllergen[] = []
+  const seen = new Set<string>()
 
   // Step 4 + 5: match ingredients and the high-confidence "Contains" statement.
   for (const allergenId of allergies) {
@@ -196,7 +229,7 @@ export function checkAllergens({
 
   // Step 6: cross-contact warnings, filtered to the user's allergens.
   const allCrossContact = extractCrossContact([tracesStatement, allergenStatement, ingredientsText])
-  const relevantWarnings = []
+  const relevantWarnings: CrossContactWarning[] = []
   for (const text of allCrossContact) {
     const norm = normalizeText(text)
     for (const allergenId of allergies) {
@@ -210,7 +243,7 @@ export function checkAllergens({
   const honorTraces = riskLevel === 'strict' || (riskLevel === 'custom' && includeTraces)
 
   // Step 7: decide result using the spec priority order.
-  let result
+  let result: ResultType
   if (matchedAllergens.length > 0) {
     result = RESULT.CONTAINS
   } else if (relevantWarnings.length > 0 && honorTraces) {

@@ -56,11 +56,11 @@ npm run preview
 |---|---|
 | Home / profile selector / disclaimer (9.1) | `pages/HomePage.jsx`, `components/ProfileSelector.jsx`, `components/Disclaimer.jsx` |
 | Barcode scan + manual entry (7.1, 9.2) | `pages/ScanPage.jsx`, `components/BarcodeScanner.jsx` |
-| Product lookup — Open Food Facts (7.2) | `server/services/productService.js` (via `lib/api.js`) |
+| Product lookup — Open Food Facts (7.2) | `server/services/productService.ts` (via `lib/api.js`) |
 | Product confirmation (7.3, 9.3) | `pages/ConfirmPage.jsx` |
 | Allergy profiles + risk levels (7.4, 7.5, 9.5) | `pages/ProfilePage.jsx`, `lib/profileStore.jsx` |
 | Allergen dictionary (7.6) + admin (9.6) | `server/` (`allergen_terms`), `pages/AdminPage.jsx` |
-| Matching logic + cross-contact (7.7, 11) | `server/services/matcher.js` |
+| Matching logic + cross-contact (7.7, 11) | `server/services/matcher.ts` |
 | Result types (8) + result page (9.4) | `lib/matcher.js` (labels), `pages/ResultPage.jsx` |
 | Manual ingredient / label backup (Flow B/C/D) | `pages/ManualEntryPage.jsx` |
 | Backend API (`/api/check/*`, 12) | `server/` — see `server/README.md` |

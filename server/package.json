@@ -4,15 +4,25 @@
   "version": "0.1.0",
   "type": "module",
   "description": "SafeBite backend - barcode-first allergy checker API (spec sections 10-12)",
-  "main": "index.js",
+  "main": "index.ts",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
-    "start": "node index.js",
-    "dev": "node --watch index.js",
-    "seed": "node db.js --seed",
-    "test": "node --test \"test/**/*.test.js\""
+    "start": "node index.ts",
+    "dev": "node --watch index.ts",
+    "seed": "node db.ts --seed",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
     "cors": "^2.8.5",
     "express": "^4.21.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^4.17.25",
+    "@types/node": "^22.20.8",
+    "typescript": "~5.9.2"
   }
 }
