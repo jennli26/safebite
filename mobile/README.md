@@ -17,7 +17,7 @@ the existing SafeBite backend in `../server`.
    ```sh
    cd server && npm install && npm start   # http://localhost:4000
    ```
-2. Point the app at your computer's LAN IP. Edit `src/lib/api.js`
+2. Point the app at your computer's LAN IP. Edit `src/lib/api.ts`
    (`DEFAULT_API_BASE`) or set an env var, e.g.:
    ```sh
    $env:EXPO_PUBLIC_API_BASE = "http://192.168.1.3:4000/api"
@@ -30,6 +30,8 @@ the existing SafeBite backend in `../server`.
    npx expo start
    ```
 4. Open the **Expo Go** app on your phone and scan the QR code.
+
+Run `npm run typecheck` to check types.
 
 > Camera scanning requires a real device or simulator camera — barcode scanning
 > does not work in the web preview.

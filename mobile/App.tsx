@@ -10,8 +10,9 @@ import ResultScreen from './src/screens/ResultScreen'
 import ManualScreen from './src/screens/ManualScreen'
 import ProfileScreen from './src/screens/ProfileScreen'
 import { brand } from './src/theme'
+import type { RootStackParamList } from './src/navigation'
 
-const Stack = createNativeStackNavigator()
+const Stack = createNativeStackNavigator<RootStackParamList>()
 
 export default function App() {
   return (

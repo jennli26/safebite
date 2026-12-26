@@ -4,10 +4,11 @@ import { confirmCheck } from '../lib/api'
 import { useProfiles } from '../lib/profiles'
 import { ui } from '../theme'
 import PrimaryButton from '../components/PrimaryButton'
+import type { ScreenProps } from '../navigation'
 
-const norm = (s) => (s || '').trim()
+const norm = (s: string | null | undefined) => (s || '').trim()
 
-export default function ConfirmScreen({ route, navigation }) {
+export default function ConfirmScreen({ route, navigation }: ScreenProps<'Confirm'>) {
   const product = route.params?.product
   const { activeProfile } = useProfiles()
   const [loading, setLoading] = useState(false)
@@ -65,7 +66,7 @@ export default function ConfirmScreen({ route, navigation }) {
   )
 }
 
-function Row({ label, value }) {
+function Row({ label, value }: { label: string; value: string }) {
   return <View style={styles.row}><Text style={styles.muted}>{label}</Text><Text style={styles.val}>{value}</Text></View>
 }
 

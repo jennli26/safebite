@@ -5,8 +5,9 @@ import { useProfiles } from '../lib/profiles'
 import { ui } from '../theme'
 import PrimaryButton from '../components/PrimaryButton'
 import Disclaimer from '../components/Disclaimer'
+import type { ScreenProps } from '../navigation'
 
-export default function ManualScreen({ route, navigation }) {
+export default function ManualScreen({ route, navigation }: ScreenProps<'Manual'>) {
   const { activeProfile } = useProfiles()
   const barcode = route.params?.barcode || ''
   const reason = route.params?.reason
