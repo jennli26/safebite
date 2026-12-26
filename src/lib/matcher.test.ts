@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeText, RESULT, RESULT_LABELS } from './matcher.js'
+import { normalizeText, RESULT, RESULT_LABELS } from './matcher.ts'
 
 test('normalizeText strips labels and punctuation', () => {
   assert.equal(normalizeText('Ingredients: Milk, EGGS (powder).'), 'milk eggs powder')

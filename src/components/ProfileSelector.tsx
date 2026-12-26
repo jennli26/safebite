@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
-import { useProfiles, allProfileAllergies } from '../lib/profileStore.jsx'
-import { allergenName } from '../lib/allergens.js'
+import { useProfiles, allProfileAllergies } from '../lib/profileStore.tsx'
+import { allergenName } from '../lib/allergens.ts'
 
 export default function ProfileSelector() {
   const { profiles, activeId, setActiveId, activeProfile } = useProfiles()

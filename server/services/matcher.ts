@@ -1,6 +1,6 @@
 // Allergen matching engine (spec section 11).
 //
-// Ported from the frontend matcher.js but sources its synonym dictionary and
+// Ported from the frontend matcher.ts but sources its synonym dictionary and
 // allergen names from the SQLite database (the spec's source of truth, section
 // 7.6 / 9.6) instead of localStorage.
 

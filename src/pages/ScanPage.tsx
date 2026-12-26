@@ -1,8 +1,9 @@
 import { useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import BarcodeScanner from '../components/BarcodeScanner.jsx'
-import { lookupBarcode, BARCODE_STATUS } from '../lib/api.js'
-import { useSession } from '../lib/sessionStore.jsx'
+import BarcodeScanner from '../components/BarcodeScanner.tsx'
+import { lookupBarcode, BARCODE_STATUS } from '../lib/api.ts'
+import { useSession } from '../lib/sessionStore.tsx'
+import type { ManualEntryState } from './ManualEntryPage.tsx'
 
 export default function ScanPage() {
   const navigate = useNavigate()
@@ -13,7 +14,7 @@ export default function ScanPage() {
   const [notice, setNotice] = useState('')
 
   const runLookup = useCallback(
-    async (barcode) => {
+    async (barcode: string) => {
       setLoading(true)
       setNotice('')
       const res = await lookupBarcode(barcode)
@@ -30,7 +31,7 @@ export default function ScanPage() {
             reason:
               res.message ||
               'Product not found in our database. Please scan the ingredient label or enter ingredients manually.'
-          }
+          } satisfies ManualEntryState
         })
       } else {
         setNotice(
@@ -45,7 +46,7 @@ export default function ScanPage() {
   // Auto-stop once we leave the scanning step.
   const [scanned, setScanned] = useState(false)
   const handleDetected = useCallback(
-    (code) => {
+    (code: string) => {
       if (scanned) return
       setScanned(true)
       setManualCode(code)
