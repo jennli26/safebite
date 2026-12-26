@@ -3,17 +3,19 @@ import { allergenName } from '../lib/allergens'
 import { ui } from '../theme'
 import PrimaryButton from '../components/PrimaryButton'
 import Disclaimer from '../components/Disclaimer'
+import type { RootStackParamList, ScreenProps } from '../navigation'
+import type { ResultType } from '../../../shared/api-types'
 
 // Keys must match the backend result values (RESULT in server/services/matcher.ts).
-const STYLES = {
+const STYLES: Record<ResultType, { bg: string; icon: string }> = {
   contains_allergen: { bg: '#dc2626', icon: '⛔' },
   possible_risk: { bg: '#f59e0b', icon: '⚠️' },
   no_match: { bg: '#059669', icon: '✅' },
   ingredient_unavailable: { bg: '#64748b', icon: 'ℹ️' }
 }
 
-export default function ResultScreen({ route, navigation }) {
-  const { result, product, profile } = route.params || {}
+export default function ResultScreen({ route, navigation }: ScreenProps<'Result'>) {
+  const { result, product, profile }: Partial<RootStackParamList['Result']> = route.params || {}
   if (!result) return null
   const style = STYLES[result.result] || STYLES.ingredient_unavailable
 

@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { View, Text, TextInput, StyleSheet, ActivityIndicator } from 'react-native'
-import { CameraView, useCameraPermissions } from 'expo-camera'
+import {
+  CameraView,
+  useCameraPermissions,
+  type BarcodeScanningResult,
+  type BarcodeType
+} from 'expo-camera'
 import { lookupBarcode, BARCODE_STATUS } from '../lib/api'
 import { ui } from '../theme'
 import PrimaryButton from '../components/PrimaryButton'
+import type { ScreenProps } from '../navigation'
 
-const BARCODE_TYPES = ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39']
+const BARCODE_TYPES: BarcodeType[] = ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39']
 
-export default function ScanScreen({ navigation }) {
+export default function ScanScreen({ navigation }: ScreenProps<'Scan'>) {
   const [permission, requestPermission] = useCameraPermissions()
   const [loading, setLoading] = useState(false)
   const [notice, setNotice] = useState('')
@@ -18,7 +24,7 @@ export default function ScanScreen({ navigation }) {
     if (permission && !permission.granted && permission.canAskAgain) requestPermission()
   }, [permission])
 
-  async function runLookup(barcode) {
+  async function runLookup(barcode: string) {
     const code = String(barcode).replace(/\D/g, '')
     if (!code) return
     setLoading(true)
@@ -35,7 +41,7 @@ export default function ScanScreen({ navigation }) {
     }
   }
 
-  function onScan({ data }) {
+  function onScan({ data }: BarcodeScanningResult) {
     if (lockRef.current) return
     lockRef.current = true
     runLookup(data)

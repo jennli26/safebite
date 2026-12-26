@@ -9,7 +9,7 @@ export default function ProfileScreen() {
   const [custom, setCustom] = useState('')
   const p = activeProfile
 
-  const toggle = (id) => {
+  const toggle = (id: string) => {
     const has = p.allergies.includes(id)
     updateProfile(p.id, { allergies: has ? p.allergies.filter((a) => a !== id) : [...p.allergies, id] })
   }
@@ -18,7 +18,7 @@ export default function ProfileScreen() {
     if (c && !(p.custom_allergies || []).includes(c)) updateProfile(p.id, { custom_allergies: [...(p.custom_allergies || []), c] })
     setCustom('')
   }
-  const removeCustom = (c) => updateProfile(p.id, { custom_allergies: p.custom_allergies.filter((x) => x !== c) })
+  const removeCustom = (c: string) => updateProfile(p.id, { custom_allergies: p.custom_allergies.filter((x) => x !== c) })
 
   return (
     <ScrollView style={ui.screen}>

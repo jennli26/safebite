@@ -1,7 +1,19 @@
 import { Text, TouchableOpacity, StyleSheet } from 'react-native'
 import { brand } from '../theme'
 
-export default function PrimaryButton({ title, onPress, disabled, variant = 'primary' }) {
+interface PrimaryButtonProps {
+  title: string
+  onPress: () => void
+  disabled?: boolean
+  variant?: 'primary' | 'secondary'
+}
+
+export default function PrimaryButton({
+  title,
+  onPress,
+  disabled,
+  variant = 'primary'
+}: PrimaryButtonProps) {
   const isSecondary = variant === 'secondary'
   return (
     <TouchableOpacity
