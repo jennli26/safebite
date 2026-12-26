@@ -4,17 +4,18 @@ import { ui } from '../theme'
 import PrimaryButton from '../components/PrimaryButton'
 import Disclaimer from '../components/Disclaimer'
 
+// Keys must match the backend result values (RESULT in server/services/matcher.js).
 const STYLES = {
-  contains: { bg: '#dc2626', icon: '⛔' },
-  possible: { bg: '#f59e0b', icon: '⚠️' },
-  none: { bg: '#059669', icon: '✅' },
-  unavailable: { bg: '#64748b', icon: 'ℹ️' }
+  contains_allergen: { bg: '#dc2626', icon: '⛔' },
+  possible_risk: { bg: '#f59e0b', icon: '⚠️' },
+  no_match: { bg: '#059669', icon: '✅' },
+  ingredient_unavailable: { bg: '#64748b', icon: 'ℹ️' }
 }
 
 export default function ResultScreen({ route, navigation }) {
   const { result, product, profile } = route.params || {}
   if (!result) return null
-  const style = STYLES[result.result] || STYLES.unavailable
+  const style = STYLES[result.result] || STYLES.ingredient_unavailable
 
   return (
     <ScrollView style={ui.screen}>
