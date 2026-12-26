@@ -1,6 +1,8 @@
 // The 9 major U.S. allergens (spec section 6) plus common custom allergens.
 
-export const MAJOR_ALLERGENS = [
+import type { Allergen, RiskLevelOption } from '../../shared/api-types.ts'
+
+export const MAJOR_ALLERGENS: Pick<Allergen, 'id' | 'name'>[] = [
   { id: 'milk', name: 'Milk' },
   { id: 'egg', name: 'Eggs' },
   { id: 'fish', name: 'Fish' },
@@ -16,7 +18,7 @@ export const SUGGESTED_CUSTOM_ALLERGENS = [
   'gluten', 'corn', 'coconut', 'garlic', 'onion', 'mustard', 'red dye'
 ]
 
-export const RISK_LEVELS = [
+export const RISK_LEVELS: RiskLevelOption[] = [
   {
     id: 'standard',
     name: 'Standard',
@@ -34,7 +36,7 @@ export const RISK_LEVELS = [
   }
 ]
 
-export function allergenName(id) {
+export function allergenName(id: string): string {
   const major = MAJOR_ALLERGENS.find((a) => a.id === id)
   if (major) return major.name
   return id.charAt(0).toUpperCase() + id.slice(1).replace(/_/g, ' ')

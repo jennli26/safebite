@@ -1,15 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
-import { BrowserMultiFormatReader } from '@zxing/browser'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { BrowserMultiFormatReader, type IScannerControls } from '@zxing/browser'
 import { BarcodeFormat, DecodeHintType } from '@zxing/library'
+
+interface BarcodeScannerProps {
+  onDetected?: (code: string) => void
+  onError?: (message: string) => void
+  photoOnly?: boolean
+}
 
 // Camera-based barcode scanner (spec section 7.1 / 9.2).
 // Uses ZXing, which is purpose-built for 1D product barcodes:
 // UPC-A, UPC-E, EAN-8, EAN-13, plus Code 128/39.
-export default function BarcodeScanner({ onDetected, onError, photoOnly = false }) {
-  const videoRef = useRef(null)
-  const controlsRef = useRef(null)
-  const fileInputRef = useRef(null)
-  const [status, setStatus] = useState('starting')
+export default function BarcodeScanner({
+  onDetected,
+  onError,
+  photoOnly = false
+}: BarcodeScannerProps) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const controlsRef = useRef<IScannerControls | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [status, setStatus] = useState<'starting' | 'scanning' | 'detected' | 'error'>('starting')
   const [errorMsg, setErrorMsg] = useState('')
   const [photoMsg, setPhotoMsg] = useState('')
 
@@ -49,7 +59,7 @@ export default function BarcodeScanner({ onDetected, onError, photoOnly = false 
     }
 
     reader
-      .decodeFromConstraints(constraints, videoRef.current, (result, _err, controls) => {
+      .decodeFromConstraints(constraints, videoRef.current ?? undefined, (result, _err, controls) => {
         if (cancelled) return
         controlsRef.current = controls
         if (result) {
@@ -89,7 +99,7 @@ export default function BarcodeScanner({ onDetected, onError, photoOnly = false 
   // Decode a still photo — sidesteps webcam focus issues for laptops.
   // Tries the browser's native BarcodeDetector first (best on photos),
   // then falls back to ZXing, retrying on an upscaled copy for small barcodes.
-  const handlePhoto = async (e) => {
+  const handlePhoto = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
     setPhotoMsg('Reading photo…')
@@ -102,7 +112,7 @@ export default function BarcodeScanner({ onDetected, onError, photoOnly = false 
       await img.decode()
 
       // 1) Native BarcodeDetector (Chrome/Edge/Android) — very robust.
-      if ('BarcodeDetector' in window) {
+      if (window.BarcodeDetector) {
         try {
           const detector = new window.BarcodeDetector({
             formats: ['upc_a', 'upc_e', 'ean_8', 'ean_13', 'code_128', 'code_39']
@@ -132,7 +142,7 @@ export default function BarcodeScanner({ onDetected, onError, photoOnly = false 
       hints.set(DecodeHintType.TRY_HARDER, true)
       const reader = new BrowserMultiFormatReader(hints)
 
-      const tryDecode = async (src) => {
+      const tryDecode = async (src: string) => {
         try {
           const r = await reader.decodeFromImageUrl(src)
           return r.getText().replace(/\D/g, '')
@@ -141,12 +151,13 @@ export default function BarcodeScanner({ onDetected, onError, photoOnly = false 
         }
       }
 
-      const rotated = (deg) => {
+      const rotated = (deg: number) => {
         const swap = deg === 90 || deg === 270
         const c = document.createElement('canvas')
         c.width = swap ? img.naturalHeight : img.naturalWidth
         c.height = swap ? img.naturalWidth : img.naturalHeight
         const ctx = c.getContext('2d')
+        if (!ctx) throw new Error('canvas_unavailable')
         ctx.translate(c.width / 2, c.height / 2)
         ctx.rotate((deg * Math.PI) / 180)
         ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2)

@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { useProfiles, allProfileAllergies } from '../lib/profileStore.jsx'
+import { useProfiles, allProfileAllergies } from '../lib/profileStore.tsx'
 import {
   MAJOR_ALLERGENS,
   SUGGESTED_CUSTOM_ALLERGENS,
   RISK_LEVELS,
   allergenName
-} from '../lib/allergens.js'
+} from '../lib/allergens.ts'
 
 export default function ProfilePage() {
   const {
@@ -20,7 +20,7 @@ export default function ProfilePage() {
 
   const [customInput, setCustomInput] = useState('')
 
-  function toggleMajor(id) {
+  function toggleMajor(id: string) {
     const current = activeProfile.allergies || []
     const next = current.includes(id)
       ? current.filter((a) => a !== id)
@@ -28,7 +28,7 @@ export default function ProfilePage() {
     updateProfile(activeProfile.id, { allergies: next })
   }
 
-  function addCustom(value) {
+  function addCustom(value: string) {
     const v = value.trim().toLowerCase()
     if (!v) return
     const current = activeProfile.custom_allergies || []
@@ -37,7 +37,7 @@ export default function ProfilePage() {
     setCustomInput('')
   }
 
-  function removeCustom(value) {
+  function removeCustom(value: string) {
     updateProfile(activeProfile.id, {
       custom_allergies: (activeProfile.custom_allergies || []).filter((c) => c !== value)
     })

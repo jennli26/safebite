@@ -1,4 +1,4 @@
-// API client for the SafeBite backend (mirrors web src/lib/api.js).
+// API client for the SafeBite backend (mirrors web src/lib/api.ts).
 //
 // Phones can't reach the dev server via "localhost". Set the API base in app.json
 // via EXPO_PUBLIC_API_BASE, or edit DEFAULT_API_BASE below to your computer's LAN

@@ -64,6 +64,10 @@ export interface Product {
   last_updated: string
 }
 
+/** The product behind a result; manually entered ones lack most database fields. */
+export type CheckedProduct = Partial<Product> &
+  Pick<Product, 'barcode' | 'product_name' | 'data_source'>
+
 export interface MatchedAllergen {
   allergen: string
   matchedTerm: string

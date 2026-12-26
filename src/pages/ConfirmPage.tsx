@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useSession } from '../lib/sessionStore.jsx'
-import { useProfiles } from '../lib/profileStore.jsx'
-import { normalizeText } from '../lib/matcher.js'
-import { confirmCheck } from '../lib/api.js'
+import { useSession } from '../lib/sessionStore.tsx'
+import { useProfiles } from '../lib/profileStore.tsx'
+import { normalizeText } from '../lib/matcher.ts'
+import { confirmCheck } from '../lib/api.ts'
 
 export default function ConfirmPage() {
   const navigate = useNavigate()
@@ -23,6 +23,7 @@ export default function ConfirmPage() {
   const ingredientDataMissing = !hasIngredients && !hasStatement
 
   async function runCheck() {
+    if (!product) return
     setLoading(true)
     setError('')
     try {
@@ -124,7 +125,7 @@ export default function ConfirmPage() {
   )
 }
 
-function Row({ label, value }) {
+function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-3">
       <dt className="text-slate-500">{label}</dt>

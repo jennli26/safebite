@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
-import { allergenName } from '../lib/allergens.js'
+import { allergenName } from '../lib/allergens.ts'
 import {
   getDictionary,
   addDictionaryTerm,
   deleteDictionaryTerm,
   getAllergenReference
-} from '../lib/api.js'
+} from '../lib/api.ts'
+import type { DictionaryTerm } from '../../shared/api-types.ts'
 
 // Admin dictionary page (spec 9.6). The dictionary is now stored on the backend
 // (allergen_terms). This page reads and edits it through the API.
 export default function AdminPage() {
-  const [terms, setTerms] = useState([])
-  const [allergenOptions, setAllergenOptions] = useState([])
+  const [terms, setTerms] = useState<DictionaryTerm[]>([])
+  const [allergenOptions, setAllergenOptions] = useState<string[]>([])
   const [term, setTerm] = useState('')
   const [allergen, setAllergen] = useState('')
   const [filter, setFilter] = useState('')
@@ -73,7 +74,7 @@ export default function AdminPage() {
     }
   }
 
-  async function removeTerm(id) {
+  async function removeTerm(id: string) {
     setBusy(true)
     setError('')
     try {

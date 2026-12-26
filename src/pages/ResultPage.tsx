@@ -1,11 +1,12 @@
 import { useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useSession } from '../lib/sessionStore.jsx'
-import Disclaimer from '../components/Disclaimer.jsx'
-import { RESULT } from '../lib/matcher.js'
-import { allergenName } from '../lib/allergens.js'
+import { useSession } from '../lib/sessionStore.tsx'
+import Disclaimer from '../components/Disclaimer.tsx'
+import { RESULT } from '../lib/matcher.ts'
+import { allergenName } from '../lib/allergens.ts'
+import type { ResultType } from '../../shared/api-types.ts'
 
-const STYLES = {
+const STYLES: Record<ResultType, { bg: string; soft: string; icon: string }> = {
   [RESULT.CONTAINS]: { bg: 'bg-red-600', soft: 'bg-red-50 border-red-200 text-red-900', icon: '⛔' },
   [RESULT.POSSIBLE]: { bg: 'bg-amber-500', soft: 'bg-amber-50 border-amber-200 text-amber-900', icon: '⚠️' },
   [RESULT.NONE]: { bg: 'bg-emerald-600', soft: 'bg-emerald-50 border-emerald-200 text-emerald-900', icon: '✅' },

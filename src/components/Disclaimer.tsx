@@ -1,4 +1,4 @@
-export default function Disclaimer({ compact = false }) {
+export default function Disclaimer({ compact = false }: { compact?: boolean }) {
   if (compact) {
     return (
       <p className="text-xs text-slate-500 leading-relaxed">

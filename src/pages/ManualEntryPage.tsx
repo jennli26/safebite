@@ -1,9 +1,14 @@
-import { useState } from 'react'
+import { useState, type ChangeEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { useSession } from '../lib/sessionStore.jsx'
-import { useProfiles } from '../lib/profileStore.jsx'
-import { checkIngredients } from '../lib/api.js'
-import Disclaimer from '../components/Disclaimer.jsx'
+import { useSession } from '../lib/sessionStore.tsx'
+import { useProfiles } from '../lib/profileStore.tsx'
+import { checkIngredients } from '../lib/api.ts'
+import Disclaimer from '../components/Disclaimer.tsx'
+
+export interface ManualEntryState {
+  barcode: string
+  reason: string
+}
 
 export default function ManualEntryPage() {
   const navigate = useNavigate()
@@ -11,8 +16,9 @@ export default function ManualEntryPage() {
   const { product, setLastResult } = useSession()
   const { activeProfile } = useProfiles()
 
-  const reason = location.state?.reason
-  const barcode = location.state?.barcode || product?.barcode || ''
+  const state = location.state as ManualEntryState | null
+  const reason = state?.reason
+  const barcode = state?.barcode || product?.barcode || ''
 
   const [ingredients, setIngredients] = useState(product?.ingredients_text || '')
   const [traces, setTraces] = useState(product?.traces_statement || '')
@@ -20,7 +26,7 @@ export default function ManualEntryPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  function handleImage(e) {
+  function handleImage(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
     setImagePreview(URL.createObjectURL(file))

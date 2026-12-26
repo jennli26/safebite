@@ -2,40 +2,72 @@
 //
 // All allergen matching and product lookup now happen on the server; this module
 // is the single place the frontend talks to it. In dev, requests go to the
-// relative `/api` path which Vite proxies to the backend (see vite.config.js).
+// relative `/api` path which Vite proxies to the backend (see vite.config.ts).
 // Override with VITE_API_BASE for other deployments.
 
-import { allProfileAllergies } from './profileStore.jsx'
+import { allProfileAllergies } from './profileStore.tsx'
+import type {
+  AllergenReferenceResponse,
+  AllergyContext,
+  BarcodeCheckRequest,
+  BarcodeCheckResponse,
+  CheckResponse,
+  CheckResult,
+  ConfirmCheckRequest,
+  ConfirmCheckResponse,
+  CreateTermRequest,
+  DeletedResponse,
+  DictionaryTerm,
+  ErrorResponse,
+  IngredientsCheckRequest,
+  LookupStatus,
+  Product,
+  Profile,
+  TermResponse,
+  TermsResponse
+} from '../../shared/api-types.ts'
 
 const API_BASE = import.meta.env.VITE_API_BASE || '/api'
 
-async function request(path, { method = 'GET', body } = {}) {
-  let res
+// The server could not be reached at all.
+export class NetworkError extends Error {
+  constructor() {
+    super('network_error')
+    this.name = 'NetworkError'
+  }
+}
+
+type ApiResult<T> =
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; data: Partial<ErrorResponse> }
+
+async function request<T, Body = never>(
+  path: string,
+  { method = 'GET', body }: { method?: string; body?: Body } = {}
+): Promise<ApiResult<T>> {
+  let res: Response
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined
     })
-  } catch (e) {
-    // Network / server-down failure.
-    const err = new Error('network_error')
-    err.networkError = true
-    throw err
+  } catch {
+    throw new NetworkError()
   }
-  let data = {}
+  let data: unknown
   try {
     data = await res.json()
   } catch {
     data = {}
   }
-  return { ok: res.ok, status: res.status, data }
+  return { ok: res.ok, status: res.status, data } as ApiResult<T>
 }
 
 // Map an allergy profile (stored client-side) to the inline context the check
 // endpoints accept (spec section 7.4). No profile_id is sent because profiles
 // are not persisted server-side in the MVP (no auth).
-export function profileContext(profile) {
+export function profileContext(profile: Profile | null | undefined): AllergyContext {
   return {
     allergies: allProfileAllergies(profile),
     risk_level: profile?.risk_level || 'strict',
@@ -43,8 +75,12 @@ export function profileContext(profile) {
   }
 }
 
+export interface ClientCheckResult extends CheckResult {
+  checkId: string
+}
+
 // Normalize a check response into the shape the result UI expects.
-function normalizeResult(data) {
+function normalizeResult(data: CheckResponse): ClientCheckResult {
   return {
     result: data.result,
     displayResult: data.display_result,
@@ -60,12 +96,16 @@ export const BARCODE_STATUS = {
   FOUND: 'product_found',
   NOT_FOUND: 'product_not_found',
   ERROR: 'lookup_error'
-}
+} as const satisfies Record<string, LookupStatus>
+
+export type BarcodeLookup =
+  | { status: 'product_found'; product: Product; ingredientDataMissing: boolean }
+  | { status: 'product_not_found' | 'lookup_error'; message?: string }
 
 // POST /api/check/barcode — look up a product for confirmation.
-export async function lookupBarcode(barcode) {
+export async function lookupBarcode(barcode: string): Promise<BarcodeLookup> {
   try {
-    const { ok, data } = await request('/check/barcode', {
+    const { ok, data } = await request<BarcodeCheckResponse, BarcodeCheckRequest>('/check/barcode', {
       method: 'POST',
       body: { barcode }
     })
@@ -79,15 +119,24 @@ export async function lookupBarcode(barcode) {
     if (data.status === 'product_not_found') {
       return { status: BARCODE_STATUS.NOT_FOUND, message: data.message }
     }
-    return { status: BARCODE_STATUS.ERROR, message: data.message }
+    return {
+      status: BARCODE_STATUS.ERROR,
+      message: 'message' in data ? data.message : undefined
+    }
   } catch {
     return { status: BARCODE_STATUS.ERROR }
   }
 }
 
 // POST /api/check/confirm — run the allergen match for a confirmed product.
-export async function confirmCheck({ barcode, profile }) {
-  const { ok, data } = await request('/check/confirm', {
+export async function confirmCheck({
+  barcode,
+  profile
+}: {
+  barcode: string
+  profile: Profile
+}): Promise<ClientCheckResult> {
+  const { ok, data } = await request<ConfirmCheckResponse, ConfirmCheckRequest>('/check/confirm', {
     method: 'POST',
     body: { barcode, user_confirmed_product: true, ...profileContext(profile) }
   })
@@ -96,8 +145,18 @@ export async function confirmCheck({ barcode, profile }) {
 }
 
 // POST /api/check/ingredients — manual / OCR ingredient check.
-export async function checkIngredients({ ingredientsText, tracesStatement, barcode, profile }) {
-  const { ok, data } = await request('/check/ingredients', {
+export async function checkIngredients({
+  ingredientsText,
+  tracesStatement,
+  barcode,
+  profile
+}: {
+  ingredientsText: string
+  tracesStatement?: string
+  barcode?: string
+  profile: Profile
+}): Promise<ClientCheckResult> {
+  const { ok, data } = await request<CheckResponse, IngredientsCheckRequest>('/check/ingredients', {
     method: 'POST',
     body: {
       ingredients_text: ingredientsText,
@@ -111,22 +170,28 @@ export async function checkIngredients({ ingredientsText, tracesStatement, barco
 }
 
 // GET /api/allergens — major allergens, suggested custom, risk levels, dictionary.
-export async function getAllergenReference() {
-  const { ok, data } = await request('/allergens')
+export async function getAllergenReference(): Promise<AllergenReferenceResponse> {
+  const { ok, data } = await request<AllergenReferenceResponse>('/allergens')
   if (!ok) throw new Error('allergen_reference_failed')
   return data
 }
 
 // --- Admin dictionary (spec section 9.6) ---------------------------------
 
-export async function getDictionary() {
-  const { ok, data } = await request('/admin/terms')
+export async function getDictionary(): Promise<DictionaryTerm[]> {
+  const { ok, data } = await request<TermsResponse>('/admin/terms')
   if (!ok) throw new Error('dictionary_failed')
   return data.terms || []
 }
 
-export async function addDictionaryTerm({ term, allergenId }) {
-  const { ok, data } = await request('/admin/terms', {
+export async function addDictionaryTerm({
+  term,
+  allergenId
+}: {
+  term: string
+  allergenId: string
+}): Promise<DictionaryTerm> {
+  const { ok, data } = await request<TermResponse, CreateTermRequest>('/admin/terms', {
     method: 'POST',
     body: { term, allergen_id: allergenId }
   })
@@ -134,8 +199,8 @@ export async function addDictionaryTerm({ term, allergenId }) {
   return data.term
 }
 
-export async function deleteDictionaryTerm(id) {
-  const { ok, data } = await request(`/admin/terms/${id}`, { method: 'DELETE' })
+export async function deleteDictionaryTerm(id: string): Promise<string> {
+  const { ok, data } = await request<DeletedResponse>(`/admin/terms/${id}`, { method: 'DELETE' })
   if (!ok) throw new Error(data.error || 'delete_term_failed')
   return data.deleted
 }

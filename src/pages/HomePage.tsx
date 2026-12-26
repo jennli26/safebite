@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
-import ProfileSelector from '../components/ProfileSelector.jsx'
-import Disclaimer from '../components/Disclaimer.jsx'
+import ProfileSelector from '../components/ProfileSelector.tsx'
+import Disclaimer from '../components/Disclaimer.tsx'
 
 export default function HomePage() {
   return (
