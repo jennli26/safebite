@@ -1,7 +1,7 @@
 // Result type constants and the text-normalization helper used by the UI.
 //
 // The allergen matching engine itself now runs on the backend (server/
-// services/matcher.js); the frontend only needs these shared constants and a
+// services/matcher.ts); the frontend only needs these shared constants and a
 // small normalizer for display-time checks (e.g. detecting empty ingredient
 // data on the confirmation screen).
 

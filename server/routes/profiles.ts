@@ -1,13 +1,23 @@
 // Allergy profile CRUD (spec sections 7.4 and 9.5, data model section 10).
 
 import { Router } from 'express'
-import db from '../db.js'
-import { makeId } from '../db.js'
+import db from '../db.ts'
+import { makeId } from '../db.ts'
+import type { ProfileRow } from '../db-types.ts'
+import type {
+  CreateProfileRequest,
+  DeletedResponse,
+  ErrorResponse,
+  Profile,
+  ProfileResponse,
+  ProfilesResponse,
+  StoredProfile,
+  UpdateProfileRequest
+} from '../../shared/api-types.ts'
 
 const router = Router()
 
-function rowToProfile(row) {
-  if (!row) return null
+function rowToProfile(row: ProfileRow): StoredProfile {
   return {
     id: row.id,
     user_id: row.user_id,
@@ -21,27 +31,30 @@ function rowToProfile(row) {
 }
 
 // Combined allergen ids for a profile (major + custom).
-export function allProfileAllergies(profile) {
+export function allProfileAllergies(profile: Profile | null | undefined): string[] {
   if (!profile) return []
   return [...new Set([...(profile.allergies || []), ...(profile.custom_allergies || [])])]
 }
 
-export function getProfile(id) {
-  return rowToProfile(db.prepare('SELECT * FROM profiles WHERE id = ?').get(id))
+export function getProfile(id: string): StoredProfile | null {
+  const row = db.prepare('SELECT * FROM profiles WHERE id = ?').get(id) as ProfileRow | undefined
+  return row ? rowToProfile(row) : null
 }
 
-router.get('/', (req, res) => {
-  const rows = db.prepare('SELECT * FROM profiles ORDER BY created_at ASC').all()
+router.get<{}, ProfilesResponse>('/', (req, res) => {
+  const rows = db
+    .prepare('SELECT * FROM profiles ORDER BY created_at ASC')
+    .all() as unknown as ProfileRow[]
   res.json({ profiles: rows.map(rowToProfile) })
 })
 
-router.get('/:id', (req, res) => {
+router.get<{ id: string }, ProfileResponse | ErrorResponse>('/:id', (req, res) => {
   const profile = getProfile(req.params.id)
   if (!profile) return res.status(404).json({ error: 'profile_not_found' })
   res.json({ profile })
 })
 
-router.post('/', (req, res) => {
+router.post<{}, ProfileResponse, CreateProfileRequest>('/', (req, res) => {
   const {
     profile_name = 'New profile',
     allergies = [],
@@ -65,10 +78,10 @@ router.post('/', (req, res) => {
     include_traces ? 1 : 0,
     new Date().toISOString()
   )
-  res.status(201).json({ profile: getProfile(id) })
+  res.status(201).json({ profile: getProfile(id)! })
 })
 
-router.put('/:id', (req, res) => {
+router.put<{ id: string }, ProfileResponse | ErrorResponse, UpdateProfileRequest>('/:id', (req, res) => {
   const existing = getProfile(req.params.id)
   if (!existing) return res.status(404).json({ error: 'profile_not_found' })
 
@@ -93,10 +106,10 @@ router.put('/:id', (req, res) => {
     merged.include_traces ? 1 : 0,
     req.params.id
   )
-  res.json({ profile: getProfile(req.params.id) })
+  res.json({ profile: getProfile(req.params.id)! })
 })
 
-router.delete('/:id', (req, res) => {
+router.delete<{ id: string }, DeletedResponse | ErrorResponse>('/:id', (req, res) => {
   const info = db.prepare('DELETE FROM profiles WHERE id = ?').run(req.params.id)
   if (info.changes === 0) return res.status(404).json({ error: 'profile_not_found' })
   res.json({ deleted: req.params.id })

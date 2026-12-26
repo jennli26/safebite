@@ -4,12 +4,27 @@
 // databases that miss hidden allergen names are still caught.
 
 import { Router } from 'express'
-import db from '../db.js'
-import { makeId } from '../db.js'
+import db from '../db.ts'
+import { makeId } from '../db.ts'
+import type {
+  CreateTermRequest,
+  DeletedResponse,
+  DictionaryTerm,
+  ErrorResponse,
+  TermResponse,
+  TermsResponse,
+  UpdateTermRequest
+} from '../../shared/api-types.ts'
 
 const router = Router()
 
-function rowToTerm(row) {
+function getTerm(id: string): DictionaryTerm | undefined {
+  return db.prepare('SELECT * FROM allergen_terms WHERE id = ?').get(id) as
+    | DictionaryTerm
+    | undefined
+}
+
+function rowToTerm(row: DictionaryTerm): DictionaryTerm {
   return {
     id: row.id,
     term: row.term,
@@ -20,14 +35,14 @@ function rowToTerm(row) {
   }
 }
 
-router.get('/terms', (req, res) => {
+router.get<{}, TermsResponse>('/terms', (req, res) => {
   const rows = db
     .prepare('SELECT * FROM allergen_terms ORDER BY allergen_id, term')
-    .all()
+    .all() as unknown as DictionaryTerm[]
   res.json({ terms: rows.map(rowToTerm) })
 })
 
-router.post('/terms', (req, res) => {
+router.post<{}, TermResponse | ErrorResponse, Partial<CreateTermRequest>>('/terms', (req, res) => {
   const { term, allergen_id, match_type = 'contains', risk_level = 'high' } = req.body || {}
   if (!term || !allergen_id) {
     return res.status(400).json({ error: 'term and allergen_id are required' })
@@ -37,11 +52,11 @@ router.post('/terms', (req, res) => {
     `INSERT INTO allergen_terms (id, term, allergen_id, match_type, risk_level, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`
   ).run(id, term.toLowerCase().trim(), allergen_id, match_type, risk_level, new Date().toISOString())
-  res.status(201).json({ term: rowToTerm(db.prepare('SELECT * FROM allergen_terms WHERE id = ?').get(id)) })
+  res.status(201).json({ term: rowToTerm(getTerm(id)!) })
 })
 
-router.put('/terms/:id', (req, res) => {
-  const existing = db.prepare('SELECT * FROM allergen_terms WHERE id = ?').get(req.params.id)
+router.put<{ id: string }, TermResponse | ErrorResponse, UpdateTermRequest>('/terms/:id', (req, res) => {
+  const existing = getTerm(req.params.id)
   if (!existing) return res.status(404).json({ error: 'term_not_found' })
   const body = req.body || {}
   const merged = {
@@ -53,10 +68,10 @@ router.put('/terms/:id', (req, res) => {
   db.prepare(
     'UPDATE allergen_terms SET term = ?, allergen_id = ?, match_type = ?, risk_level = ? WHERE id = ?'
   ).run(merged.term, merged.allergen_id, merged.match_type, merged.risk_level, req.params.id)
-  res.json({ term: rowToTerm(db.prepare('SELECT * FROM allergen_terms WHERE id = ?').get(req.params.id)) })
+  res.json({ term: rowToTerm(getTerm(req.params.id)!) })
 })
 
-router.delete('/terms/:id', (req, res) => {
+router.delete<{ id: string }, DeletedResponse | ErrorResponse>('/terms/:id', (req, res) => {
   const info = db.prepare('DELETE FROM allergen_terms WHERE id = ?').run(req.params.id)
   if (info.changes === 0) return res.status(404).json({ error: 'term_not_found' })
   res.json({ deleted: req.params.id })

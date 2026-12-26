@@ -3,9 +3,16 @@
 // The 9 major U.S. allergens (spec section 6) and the allergen synonym
 // dictionary (spec section 7.6). This mirrors the frontend's allergens.js so
 // the two stay in agreement, but the server treats the database as the source
-// of truth once seeded (see db.js).
+// of truth once seeded (see db.ts).
 
-export const MAJOR_ALLERGENS = [
+import type { Allergen, RiskLevelOption } from '../../shared/api-types.ts'
+
+export interface SeedTerm {
+  term: string
+  allergen: string
+}
+
+export const MAJOR_ALLERGENS: Allergen[] = [
   { id: 'milk', name: 'Milk', category: 'major_us_allergen' },
   { id: 'egg', name: 'Eggs', category: 'major_us_allergen' },
   { id: 'fish', name: 'Fish', category: 'major_us_allergen' },
@@ -21,7 +28,7 @@ export const SUGGESTED_CUSTOM_ALLERGENS = [
   'gluten', 'corn', 'coconut', 'garlic', 'onion', 'mustard', 'red dye'
 ]
 
-export const RISK_LEVELS = [
+export const RISK_LEVELS: RiskLevelOption[] = [
   { id: 'standard', name: 'Standard', description: 'Flags clear ingredient matches.' },
   {
     id: 'strict',
@@ -34,7 +41,7 @@ export const RISK_LEVELS = [
 // Synonym dictionary (spec section 7.6). Each row maps an ingredient term to a
 // canonical allergen id. match_type/risk_level follow the Allergen Term model
 // (spec section 10).
-export const ALLERGEN_DICTIONARY = [
+export const ALLERGEN_DICTIONARY: SeedTerm[] = [
   // Milk
   { term: 'milk', allergen: 'milk' },
   { term: 'whey', allergen: 'milk' },
@@ -125,7 +132,7 @@ export const ALLERGEN_DICTIONARY = [
   { term: 'mustard', allergen: 'mustard' }
 ]
 
-export function allergenName(id, majorList = MAJOR_ALLERGENS) {
+export function allergenName(id: string, majorList: Allergen[] = MAJOR_ALLERGENS): string {
   const major = majorList.find((a) => a.id === id)
   if (major) return major.name
   return id.charAt(0).toUpperCase() + id.slice(1).replace(/_/g, ' ')

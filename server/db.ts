@@ -8,7 +8,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { MAJOR_ALLERGENS, ALLERGEN_DICTIONARY } from './data/seed.js'
+import { MAJOR_ALLERGENS, ALLERGEN_DICTIONARY } from './data/seed.ts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const DB_PATH = process.env.SAFEBITE_DB || join(__dirname, 'safebite.db')
@@ -19,7 +19,7 @@ const db = new DatabaseSync(DB_PATH)
 db.exec('PRAGMA journal_mode = WAL')
 db.exec('PRAGMA foreign_keys = ON')
 
-function migrate() {
+function migrate(): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id          TEXT PRIMARY KEY,
@@ -82,7 +82,7 @@ function migrate() {
   `)
 }
 
-function seed() {
+function seed(): void {
   const now = new Date().toISOString()
 
   const insertAllergen = db.prepare(
@@ -91,7 +91,7 @@ function seed() {
   for (const a of MAJOR_ALLERGENS) insertAllergen.run(a.id, a.name, a.category)
 
   // Seed the dictionary only when empty so admin edits are not overwritten.
-  const termCount = db.prepare('SELECT COUNT(*) AS c FROM allergen_terms').get().c
+  const termCount = countRows('allergen_terms')
   if (termCount === 0) {
     const insertTerm = db.prepare(
       `INSERT INTO allergen_terms (id, term, allergen_id, match_type, risk_level, created_at)
@@ -110,7 +110,7 @@ function seed() {
   }
 
   // Ensure a default anonymous profile exists for clients with no auth.
-  const profileCount = db.prepare('SELECT COUNT(*) AS c FROM profiles').get().c
+  const profileCount = countRows('profiles')
   if (profileCount === 0) {
     db.prepare(
       `INSERT INTO profiles (id, user_id, profile_name, allergies, custom_allergies, risk_level, include_traces, created_at)
@@ -127,14 +127,19 @@ function seed() {
   }
 }
 
-export function makeId(prefix) {
+function countRows(table: 'allergen_terms' | 'profiles'): number {
+  const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as { c: number }
+  return row.c
+}
+
+export function makeId(prefix: string): string {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`
 }
 
 migrate()
 seed()
 
-// Allow `node db.js --seed` to (re)initialize the database from the CLI.
+// Allow `node db.ts --seed` to (re)initialize the database from the CLI.
 if (process.argv.includes('--seed')) {
   console.log(`SafeBite database ready at ${DB_PATH}`)
 }
