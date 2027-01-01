@@ -3,11 +3,12 @@
 //   POST /api/check/barcode      lookup product, ask for confirmation
 //   POST /api/check/confirm      run the allergen match and persist the result
 //   POST /api/check/ingredients  manual / OCR ingredient check
-//   GET  /api/check/history      recent check results (spec section 14, v1.1)
+//   GET  /api/check/history      recent check results, admin only (spec section 14, v1.1)
 
 import { Router } from 'express'
 import db from '../db.ts'
 import { makeId } from '../db.ts'
+import { requireAdmin } from '../auth.ts'
 import { lookupProduct, getCachedProduct, LOOKUP_STATUS } from '../services/productService.ts'
 import { checkAllergens, normalizeText } from '../services/matcher.ts'
 import { getProfile, allProfileAllergies } from './profiles.ts'
@@ -45,9 +46,9 @@ const LOOKUP_ERROR_MSG =
 
 // Resolve the allergy context from a profile_id, falling back to inline fields
 // so anonymous clients can still run checks (spec section 7.4).
-function resolveAllergyContext(body: AllergyContext): ResolvedContext {
+async function resolveAllergyContext(body: AllergyContext): Promise<ResolvedContext> {
   if (body.profile_id) {
-    const profile = getProfile(body.profile_id)
+    const profile = await getProfile(body.profile_id)
     if (profile) {
       return {
         allergies: allProfileAllergies(profile),
@@ -65,7 +66,7 @@ function resolveAllergyContext(body: AllergyContext): ResolvedContext {
   }
 }
 
-function persistResult({
+async function persistResult({
   profileId,
   barcode,
   result
@@ -73,19 +74,20 @@ function persistResult({
   profileId?: string
   barcode?: string | null
   result: CheckResult
-}): string {
+}): Promise<string> {
   const id = makeId('check')
-  db.prepare(
+  await db.run(
     `INSERT INTO check_results (id, profile_id, barcode, result, matched_allergens, warnings, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    id,
-    profileId || null,
-    barcode || null,
-    result.result,
-    JSON.stringify(result.matchedAllergens),
-    JSON.stringify(result.warnings),
-    new Date().toISOString()
+     VALUES (@id, @profile_id, @barcode, @result, @matched_allergens, @warnings, @created_at)`,
+    {
+      id,
+      profile_id: profileId || null,
+      barcode: barcode ? String(barcode) : null,
+      result: result.result,
+      matched_allergens: JSON.stringify(result.matchedAllergens),
+      warnings: JSON.stringify(result.warnings),
+      created_at: new Date().toISOString()
+    }
   )
   return id
 }
@@ -138,7 +140,7 @@ router.post<
   }
 
   // Prefer the cached product from the prior lookup; re-fetch if needed.
-  let product = getCachedProduct(barcode)
+  let product = await getCachedProduct(barcode)
   if (!product) {
     const lookup = await lookupProduct(barcode)
     if (lookup.status === LOOKUP_STATUS.NOT_FOUND) {
@@ -150,8 +152,8 @@ router.post<
     product = lookup.product
   }
 
-  const ctx = resolveAllergyContext(req.body || {})
-  const result = checkAllergens({
+  const ctx = await resolveAllergyContext(req.body || {})
+  const result = await checkAllergens({
     allergies: ctx.allergies,
     ingredientsText: product.ingredients_text,
     allergenStatement: product.allergen_statement,
@@ -160,7 +162,7 @@ router.post<
     includeTraces: ctx.includeTraces
   })
 
-  const checkId = persistResult({
+  const checkId = await persistResult({
     profileId: ctx.profile?.id,
     barcode: product.barcode,
     result
@@ -179,15 +181,15 @@ router.post<
 })
 
 // --- POST /api/check/ingredients -----------------------------------------
-router.post<{}, CheckResponse | ErrorResponse, Partial<IngredientsCheckRequest>>('/ingredients', (req, res) => {
+router.post<{}, CheckResponse | ErrorResponse, Partial<IngredientsCheckRequest>>('/ingredients', async (req, res) => {
   const body = req.body || {}
   const ingredientsText = body.ingredients_text || ''
   if (!normalizeText(ingredientsText)) {
     return res.status(400).json({ error: 'ingredients_text is required' })
   }
 
-  const ctx = resolveAllergyContext(body)
-  const result = checkAllergens({
+  const ctx = await resolveAllergyContext(body)
+  const result = await checkAllergens({
     allergies: ctx.allergies,
     ingredientsText,
     allergenStatement: body.allergen_statement || '',
@@ -196,7 +198,7 @@ router.post<{}, CheckResponse | ErrorResponse, Partial<IngredientsCheckRequest>>
     includeTraces: ctx.includeTraces
   })
 
-  const checkId = persistResult({
+  const checkId = await persistResult({
     profileId: ctx.profile?.id,
     barcode: body.barcode || null,
     result
@@ -214,18 +216,18 @@ router.post<{}, CheckResponse | ErrorResponse, Partial<IngredientsCheckRequest>>
 })
 
 // --- GET /api/check/history ----------------------------------------------
-router.get<{}, CheckHistoryResponse | ErrorResponse>('/history', (req, res) => {
+router.get<{}, CheckHistoryResponse | ErrorResponse>('/history', requireAdmin, async (req, res) => {
   const { profile_id } = req.query
   // Repeated query params arrive as arrays; reject rather than ignore the filter.
   if (profile_id !== undefined && typeof profile_id !== 'string') {
     return res.status(400).json({ error: 'profile_id must be a single value' })
   }
-  const limit = Math.min(parseInt(String(req.query.limit), 10) || 25, 100)
-  const rows = (profile_id
-    ? db
-        .prepare('SELECT * FROM check_results WHERE profile_id = ? ORDER BY created_at DESC LIMIT ?')
-        .all(profile_id, limit)
-    : db.prepare('SELECT * FROM check_results ORDER BY created_at DESC LIMIT ?').all(limit)) as unknown as CheckResultRow[]
+  const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 25, 1), 100)
+  const rows = await db.all<CheckResultRow>(
+    `SELECT * FROM check_results ${profile_id ? 'WHERE profile_id = @profile_id' : ''}
+     ORDER BY created_at DESC ${db.limitClause}`,
+    profile_id ? { profile_id, limit } : { limit }
+  )
 
   res.json({
     history: rows.map((r) => ({

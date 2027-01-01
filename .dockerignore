@@ -1,0 +1,10 @@
+# The image only needs the backend and the shared types.
+*
+!server
+!shared
+server/node_modules
+server/test
+server/.env
+server/.env.*
+server/*.db
+server/*.db-*

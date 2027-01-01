@@ -3,3 +3,6 @@ safebite.db
 safebite.db-shm
 safebite.db-wal
 *.log
+.env
+.env.*
+!.env.example

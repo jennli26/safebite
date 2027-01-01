@@ -9,19 +9,22 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "start": "node index.ts",
-    "dev": "node --watch index.ts",
-    "seed": "node db.ts --seed",
+    "start": "node --env-file-if-exists=.env index.ts",
+    "dev": "node --watch --env-file-if-exists=.env index.ts",
+    "seed": "node --env-file-if-exists=.env db.ts --seed",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
     "cors": "^2.8.5",
-    "express": "^4.21.0"
+    "express": "^5.3.0",
+    "jose": "^6.3.1",
+    "mssql": "^12.8.10"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
-    "@types/express": "^4.17.25",
+    "@types/express": "^5.0.6",
+    "@types/mssql": "^12.3.2",
     "@types/node": "^22.20.8",
     "typescript": "~5.9.2"
   }

@@ -36,25 +36,23 @@ export function allProfileAllergies(profile: Profile | null | undefined): string
   return [...new Set([...(profile.allergies || []), ...(profile.custom_allergies || [])])]
 }
 
-export function getProfile(id: string): StoredProfile | null {
-  const row = db.prepare('SELECT * FROM profiles WHERE id = ?').get(id) as ProfileRow | undefined
+export async function getProfile(id: string): Promise<StoredProfile | null> {
+  const row = await db.get<ProfileRow>('SELECT * FROM profiles WHERE id = @id', { id })
   return row ? rowToProfile(row) : null
 }
 
-router.get<{}, ProfilesResponse>('/', (req, res) => {
-  const rows = db
-    .prepare('SELECT * FROM profiles ORDER BY created_at ASC')
-    .all() as unknown as ProfileRow[]
+router.get<{}, ProfilesResponse>('/', async (req, res) => {
+  const rows = await db.all<ProfileRow>('SELECT * FROM profiles ORDER BY created_at ASC')
   res.json({ profiles: rows.map(rowToProfile) })
 })
 
-router.get<{ id: string }, ProfileResponse | ErrorResponse>('/:id', (req, res) => {
-  const profile = getProfile(req.params.id)
+router.get<{ id: string }, ProfileResponse | ErrorResponse>('/:id', async (req, res) => {
+  const profile = await getProfile(req.params.id)
   if (!profile) return res.status(404).json({ error: 'profile_not_found' })
   res.json({ profile })
 })
 
-router.post<{}, ProfileResponse, CreateProfileRequest>('/', (req, res) => {
+router.post<{}, ProfileResponse, CreateProfileRequest>('/', async (req, res) => {
   const {
     profile_name = 'New profile',
     allergies = [],
@@ -65,24 +63,25 @@ router.post<{}, ProfileResponse, CreateProfileRequest>('/', (req, res) => {
   } = req.body || {}
 
   const id = makeId('profile')
-  db.prepare(
+  await db.run(
     `INSERT INTO profiles (id, user_id, profile_name, allergies, custom_allergies, risk_level, include_traces, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    id,
-    user_id,
-    profile_name,
-    JSON.stringify(allergies),
-    JSON.stringify(custom_allergies),
-    risk_level,
-    include_traces ? 1 : 0,
-    new Date().toISOString()
+     VALUES (@id, @user_id, @profile_name, @allergies, @custom_allergies, @risk_level, @include_traces, @created_at)`,
+    {
+      id,
+      user_id,
+      profile_name,
+      allergies: JSON.stringify(allergies),
+      custom_allergies: JSON.stringify(custom_allergies),
+      risk_level,
+      include_traces: include_traces ? 1 : 0,
+      created_at: new Date().toISOString()
+    }
   )
-  res.status(201).json({ profile: getProfile(id)! })
+  res.status(201).json({ profile: (await getProfile(id))! })
 })
 
-router.put<{ id: string }, ProfileResponse | ErrorResponse, UpdateProfileRequest>('/:id', (req, res) => {
-  const existing = getProfile(req.params.id)
+router.put<{ id: string }, ProfileResponse | ErrorResponse, UpdateProfileRequest>('/:id', async (req, res) => {
+  const existing = await getProfile(req.params.id)
   if (!existing) return res.status(404).json({ error: 'profile_not_found' })
 
   const body = req.body || {}
@@ -95,23 +94,25 @@ router.put<{ id: string }, ProfileResponse | ErrorResponse, UpdateProfileRequest
       body.include_traces === undefined ? existing.include_traces : !!body.include_traces
   }
 
-  db.prepare(
-    `UPDATE profiles SET profile_name = ?, allergies = ?, custom_allergies = ?,
-       risk_level = ?, include_traces = ? WHERE id = ?`
-  ).run(
-    merged.profile_name,
-    JSON.stringify(merged.allergies),
-    JSON.stringify(merged.custom_allergies),
-    merged.risk_level,
-    merged.include_traces ? 1 : 0,
-    req.params.id
+  await db.run(
+    `UPDATE profiles SET profile_name = @profile_name, allergies = @allergies,
+       custom_allergies = @custom_allergies, risk_level = @risk_level,
+       include_traces = @include_traces WHERE id = @id`,
+    {
+      id: req.params.id,
+      profile_name: merged.profile_name,
+      allergies: JSON.stringify(merged.allergies),
+      custom_allergies: JSON.stringify(merged.custom_allergies),
+      risk_level: merged.risk_level,
+      include_traces: merged.include_traces ? 1 : 0
+    }
   )
-  res.json({ profile: getProfile(req.params.id)! })
+  res.json({ profile: (await getProfile(req.params.id))! })
 })
 
-router.delete<{ id: string }, DeletedResponse | ErrorResponse>('/:id', (req, res) => {
-  const info = db.prepare('DELETE FROM profiles WHERE id = ?').run(req.params.id)
-  if (info.changes === 0) return res.status(404).json({ error: 'profile_not_found' })
+router.delete<{ id: string }, DeletedResponse | ErrorResponse>('/:id', async (req, res) => {
+  const deleted = await db.run('DELETE FROM profiles WHERE id = @id', { id: req.params.id })
+  if (deleted === 0) return res.status(404).json({ error: 'profile_not_found' })
   res.json({ deleted: req.params.id })
 })
 

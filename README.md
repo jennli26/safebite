@@ -47,6 +47,11 @@ Open the printed frontend URL (default http://localhost:5173). Camera scanning
 requires `https` or `localhost` and camera permission. To point the frontend at
 a different backend, set `VITE_API_TARGET` (dev proxy) or `VITE_API_BASE` (build).
 
+The admin page needs `DEV_ADMIN=true` in `server/.env` when developing (copy
+`server/.env.example`).
+
+To host SafeBite on Azure, see [`docs/azure.md`](docs/azure.md).
+
 Build for production:
 
 ```bash
