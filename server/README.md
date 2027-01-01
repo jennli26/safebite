@@ -1,6 +1,6 @@
 # SafeBite Backend
 
-Express + SQLite API for the SafeBite allergy checker, implementing the product
+Express API (SQLite locally, Azure SQL when hosted) for the SafeBite allergy checker, implementing the product
 spec (`../../safebite_barcode_allergy_checker_spec.md`, sections 10–12).
 
 ## Run
@@ -17,7 +17,22 @@ npm start          # http://localhost:4000
 Run `npm run typecheck` to check types and `npm test` to run the tests. API types
 shared with the clients live in `../shared/api-types.ts`.
 
-Set `PORT` to change the port. The SQLite database (`safebite.db`) is created and
+The admin, profile and history endpoints are closed by default. To use them while
+developing, copy `.env.example` to `.env`, which sets `DEV_ADMIN=true`.
+
+| Variable | Purpose |
+|----------|---------|
+| `PORT` | Port to listen on (default 4000) |
+| `SAFEBITE_DB` | Path of the SQLite file |
+| `AZURE_SQL_SERVER`, `AZURE_SQL_DATABASE` | Use Azure SQL instead of SQLite |
+| `AZURE_CLIENT_ID` | Managed identity that signs in to Azure SQL |
+| `ALLOWED_ORIGINS` | Comma-separated sites allowed to call the API (default: any) |
+| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ADMIN_OBJECT_IDS` | Who may use the admin endpoints |
+| `DEV_ADMIN` | `true` skips admin sign-in; ignored when `NODE_ENV` is `production` |
+
+`infra/` sets the hosted values. See [`docs/azure.md`](../docs/azure.md).
+
+The SQLite database (`safebite.db`) is created and
 seeded automatically on first start (9 major allergens + synonym dictionary +
 a default profile).
 
@@ -30,7 +45,7 @@ a default profile).
 | POST   | `/api/check/barcode`     | Look up a product by barcode (Open Food Facts), return it for confirmation |
 | POST   | `/api/check/confirm`     | Confirm the product and run the allergen match; persists a check result |
 | POST   | `/api/check/ingredients` | Manual / OCR ingredient check |
-| GET    | `/api/check/history`     | Recent check results (optional `?profile_id=`) |
+| GET    | `/api/check/history`     | Recent check results (optional `?profile_id=`), admin only |
 
 `POST /api/check/barcode`
 
@@ -58,6 +73,8 @@ Result `result` values: `contains_allergen`, `possible_risk`, `no_match`,
 
 ### Profiles (spec §7.4 / §9.5)
 
+Admin only. The apps keep profiles on the device and do not use these.
+
 `GET/POST /api/profiles`, `GET/PUT/DELETE /api/profiles/:id`
 
 ### Allergen reference (spec §6 / §7.6)
@@ -66,6 +83,8 @@ Result `result` values: `contains_allergen`, `possible_risk`, `no_match`,
 and the full synonym dictionary.
 
 ### Admin dictionary (spec §9.6)
+
+Admin only: send a Microsoft Entra ID access token as `Authorization: Bearer …`.
 
 `GET/POST /api/admin/terms`, `PUT/DELETE /api/admin/terms/:id`
 
@@ -77,7 +96,8 @@ and the full synonym dictionary.
 
 The database defaults to `server/safebite.db`. Set `SAFEBITE_DB` to use another
 path. SQLite foreign-key enforcement and write-ahead logging (WAL) are enabled
-when the backend opens the database.
+when the backend opens the database. `db/sqlite.ts` and `db/mssql.ts` hold the two
+versions of the schema; change both together. The tables below show SQLite types.
 
 Tables mirror spec §10 and map directly onto the recommended PostgreSQL design.
 All identifiers and timestamps are stored as `TEXT`; timestamps use ISO 8601.

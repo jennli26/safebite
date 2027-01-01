@@ -73,31 +73,32 @@ function mapProduct(barcode: string, p: OffProduct): Product {
   }
 }
 
-function cacheProduct(product: Product): void {
-  db.prepare(
-    `INSERT INTO products
-       (barcode, product_name, brand, ingredients_text, allergen_statement,
-        traces_statement, image_url, country, data_source, last_updated, cached_at)
-     VALUES (@barcode, @product_name, @brand, @ingredients_text, @allergen_statement,
-        @traces_statement, @image_url, @country, @data_source, @last_updated, @cached_at)
-     ON CONFLICT(barcode) DO UPDATE SET
-        product_name=excluded.product_name,
-        brand=excluded.brand,
-        ingredients_text=excluded.ingredients_text,
-        allergen_statement=excluded.allergen_statement,
-        traces_statement=excluded.traces_statement,
-        image_url=excluded.image_url,
-        country=excluded.country,
-        data_source=excluded.data_source,
-        last_updated=excluded.last_updated,
-        cached_at=excluded.cached_at`
-  ).run({ ...product, cached_at: new Date().toISOString() })
+const PRODUCT_COLUMNS = [
+  'product_name', 'brand', 'ingredients_text', 'allergen_statement', 'traces_statement',
+  'image_url', 'country', 'data_source', 'last_updated', 'cached_at'
+]
+
+// Update, then insert if the product is new: both databases accept this form.
+async function cacheProduct(product: Product): Promise<void> {
+  const row = { ...product, cached_at: new Date().toISOString() }
+  const updated = await db.run(
+    `UPDATE products SET ${PRODUCT_COLUMNS.map((c) => `${c} = @${c}`).join(', ')}
+     WHERE barcode = @barcode`,
+    row
+  )
+  if (updated > 0) return
+  const columns = ['barcode', ...PRODUCT_COLUMNS]
+  await db.run(
+    `INSERT INTO products (${columns.join(', ')}) VALUES (${columns.map((c) => `@${c}`).join(', ')})`,
+    row
+  )
 }
 
-export function getCachedProduct(barcode: string): Product | null {
-  const row = db
-    .prepare('SELECT * FROM products WHERE barcode = ?')
-    .get(String(barcode).trim()) as (Product & { cached_at: string }) | undefined
+export async function getCachedProduct(barcode: string): Promise<Product | null> {
+  const row = await db.get<Product & { cached_at: string }>(
+    'SELECT * FROM products WHERE barcode = @barcode',
+    { barcode: String(barcode).trim() }
+  )
   if (!row) return null
   const { cached_at, ...product } = row
   return product
@@ -120,11 +121,13 @@ export async function lookupProduct(barcode: string): Promise<LookupResult> {
       return { status: LOOKUP_STATUS.NOT_FOUND }
     }
     const product = mapProduct(clean, data.product)
-    cacheProduct(product)
+    // The cache only saves a round trip, so failing to write it (for example when
+    // two people scan a new product at once) must not fail the lookup.
+    await cacheProduct(product).catch((e) => console.error('[safebite] product cache write failed:', e))
     return { status: LOOKUP_STATUS.FOUND, product }
   } catch (e) {
     // Network failure: fall back to a cached copy if we have one.
-    const cached = getCachedProduct(clean)
+    const cached = await getCachedProduct(clean)
     if (cached) return { status: LOOKUP_STATUS.FOUND, product: cached, from_cache: true }
     return { status: LOOKUP_STATUS.ERROR }
   }

@@ -1,7 +1,7 @@
 // Allergen matching engine (spec section 11).
 //
 // Ported from the frontend matcher.ts but sources its synonym dictionary and
-// allergen names from the SQLite database (the spec's source of truth, section
+// allergen names from the database (the spec's source of truth, section
 // 7.6 / 9.6) instead of localStorage.
 
 import db from '../db.ts'
@@ -65,23 +65,20 @@ export function normalizeText(text: Text): string {
     .trim()
 }
 
-function getDictionary(): SeedTerm[] {
-  return db
-    .prepare('SELECT term, allergen_id AS allergen FROM allergen_terms')
-    .all() as unknown as SeedTerm[]
+// An empty dictionary would report every product as clear, so treat it as a fault.
+async function getDictionary(): Promise<SeedTerm[]> {
+  const terms = await db.all<SeedTerm>('SELECT term, allergen_id AS allergen FROM allergen_terms')
+  if (terms.length === 0) throw new Error('allergen dictionary is empty')
+  return terms
 }
 
-function getAllergenNames(): Map<string, string> {
-  const rows = db.prepare('SELECT id, name FROM allergens').all() as {
-    id: string
-    name: string
-  }[]
-  const map = new Map(rows.map((r) => [r.id, r.name]))
-  return map
+async function getAllergenNames(): Promise<Map<string, string>> {
+  const rows = await db.all<{ id: string; name: string }>('SELECT id, name FROM allergens')
+  return new Map(rows.map((r) => [r.id, r.name]))
 }
 
-export function allergenName(id: string): string {
-  const name = getAllergenNames().get(id)
+function allergenName(names: Map<string, string>, id: string): string {
+  const name = names.get(id)
   if (name !== undefined) return name
   return id.charAt(0).toUpperCase() + id.slice(1).replace(/_/g, ' ')
 }
@@ -154,15 +151,16 @@ function joinNames(names: string[]): string {
 
 function buildMessage(
   result: ResultType,
+  allergenNames: Map<string, string> = new Map(),
   matched: MatchedAllergen[] = [],
   warnings: CrossContactWarning[] = []
 ): string {
   switch (result) {
     case RESULT.CONTAINS: {
-      const names = [...new Set(matched.map((m) => allergenName(m.allergen)))]
+      const names = [...new Set(matched.map((m) => allergenName(allergenNames, m.allergen)))]
       let msg = `This product appears to contain ${joinNames(names)} in your profile.`
       if (warnings.length) {
-        const wNames = [...new Set(warnings.map((w) => allergenName(w.allergen)))]
+        const wNames = [...new Set(warnings.map((w) => allergenName(allergenNames, w.allergen)))]
         msg += ` It may also have ${joinNames(wNames)} cross-contact risk.`
       }
       return `${msg} Please verify the physical package label before eating.`
@@ -181,15 +179,15 @@ function buildMessage(
 /**
  * Core matching engine (spec section 11).
  */
-export function checkAllergens({
+export async function checkAllergens({
   allergies = [],
   ingredientsText = '',
   allergenStatement = '',
   tracesStatement = '',
   riskLevel = 'strict',
   includeTraces = true
-}: CheckAllergensArgs): CheckResult {
-  const dictionary = getDictionary()
+}: CheckAllergensArgs): Promise<CheckResult> {
+  const [dictionary, allergenNames] = await Promise.all([getDictionary(), getAllergenNames()])
 
   const hasIngredients = normalizeText(ingredientsText).length > 0
   const hasStatement = normalizeText(allergenStatement).length > 0
@@ -258,6 +256,6 @@ export function checkAllergens({
     matchedAllergens,
     warnings: relevantWarnings,
     highlightedIngredients: buildHighlights(ingredientsText, allergies, dictionary),
-    message: buildMessage(result, matchedAllergens, relevantWarnings)
+    message: buildMessage(result, allergenNames, matchedAllergens, relevantWarnings)
   }
 }

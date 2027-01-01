@@ -6,6 +6,7 @@
 // Override with VITE_API_BASE for other deployments.
 
 import { allProfileAllergies } from './profileStore.tsx'
+import { getAdminToken, signInEnabled } from './adminAuth.ts'
 import type {
   AllergenReferenceResponse,
   AllergyContext,
@@ -43,13 +44,20 @@ type ApiResult<T> =
 
 async function request<T, Body = never>(
   path: string,
-  { method = 'GET', body }: { method?: string; body?: Body } = {}
+  { method = 'GET', body, admin = false }: { method?: string; body?: Body; admin?: boolean } = {}
 ): Promise<ApiResult<T>> {
+  const headers: Record<string, string> = {}
+  if (body) headers['Content-Type'] = 'application/json'
+  if (admin && signInEnabled) {
+    const token = await getAdminToken()
+    if (!token) return { ok: false, status: 401, data: { error: 'sign_in_required' } }
+    headers.Authorization = `Bearer ${token}`
+  }
   let res: Response
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers,
       body: body ? JSON.stringify(body) : undefined
     })
   } catch {
@@ -62,6 +70,12 @@ async function request<T, Body = never>(
     data = {}
   }
   return { ok: res.ok, status: res.status, data } as ApiResult<T>
+}
+
+// The hosted backend sleeps when idle. Waking it as the app opens means it is
+// usually ready by the time a product has been scanned.
+export function wakeBackend(): void {
+  fetch(`${API_BASE}/health`).catch(() => {})
 }
 
 // Map an allergy profile (stored client-side) to the inline context the check
@@ -179,8 +193,8 @@ export async function getAllergenReference(): Promise<AllergenReferenceResponse>
 // --- Admin dictionary (spec section 9.6) ---------------------------------
 
 export async function getDictionary(): Promise<DictionaryTerm[]> {
-  const { ok, data } = await request<TermsResponse>('/admin/terms')
-  if (!ok) throw new Error('dictionary_failed')
+  const { ok, data } = await request<TermsResponse>('/admin/terms', { admin: true })
+  if (!ok) throw new Error(data.error || 'dictionary_failed')
   return data.terms || []
 }
 
@@ -193,14 +207,18 @@ export async function addDictionaryTerm({
 }): Promise<DictionaryTerm> {
   const { ok, data } = await request<TermResponse, CreateTermRequest>('/admin/terms', {
     method: 'POST',
-    body: { term, allergen_id: allergenId }
+    body: { term, allergen_id: allergenId },
+    admin: true
   })
   if (!ok) throw new Error(data.error || 'add_term_failed')
   return data.term
 }
 
 export async function deleteDictionaryTerm(id: string): Promise<string> {
-  const { ok, data } = await request<DeletedResponse>(`/admin/terms/${id}`, { method: 'DELETE' })
+  const { ok, data } = await request<DeletedResponse>(`/admin/terms/${id}`, {
+    method: 'DELETE',
+    admin: true
+  })
   if (!ok) throw new Error(data.error || 'delete_term_failed')
   return data.deleted
 }

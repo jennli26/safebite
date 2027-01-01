@@ -6,10 +6,24 @@ import {
   deleteDictionaryTerm,
   getAllergenReference
 } from '../lib/api.ts'
+import { signIn, signInEnabled, signOut } from '../lib/adminAuth.ts'
 import type { DictionaryTerm } from '../../shared/api-types.ts'
 
+// Explain the access errors the backend returns (server/auth.ts).
+function accessMessage(e: unknown): string | null {
+  switch (e instanceof Error ? e.message : '') {
+    case 'not_an_admin':
+      return 'This account does not have admin access. Sign out and use an admin account.'
+    case 'admin_not_configured':
+      return 'Admin access is not set up on the backend yet. See server/README.md.'
+    default:
+      return null
+  }
+}
+
 // Admin dictionary page (spec 9.6). The dictionary is now stored on the backend
-// (allergen_terms). This page reads and edits it through the API.
+// (allergen_terms). This page reads and edits it through the API, which only
+// accepts admin accounts.
 export default function AdminPage() {
   const [terms, setTerms] = useState<DictionaryTerm[]>([])
   const [allergenOptions, setAllergenOptions] = useState<string[]>([])
@@ -19,6 +33,21 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [signedOut, setSignedOut] = useState(false)
+
+  function handleError(e: unknown, fallback: string) {
+    if (e instanceof Error && e.message === 'sign_in_required') setSignedOut(true)
+    else setError(accessMessage(e) ?? fallback)
+  }
+
+  async function startSignIn() {
+    setError('')
+    try {
+      await signIn()
+    } catch {
+      setError('Could not start sign-in. Please try again.')
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -36,8 +65,8 @@ export default function AdminPage() {
         setAllergenOptions(options)
         setAllergen(options[0] || '')
         setTerms(list)
-      } catch {
-        if (active) setError('Could not load the dictionary. Is the backend running?')
+      } catch (e) {
+        if (active) handleError(e, 'Could not load the dictionary. Is the backend running?')
       } finally {
         if (active) setLoading(false)
       }
@@ -67,8 +96,8 @@ export default function AdminPage() {
       const created = await addDictionaryTerm({ term: t, allergenId: allergen })
       setTerms((prev) => [created, ...prev])
       setTerm('')
-    } catch {
-      setError('Could not add the term. Please try again.')
+    } catch (e) {
+      handleError(e, 'Could not add the term. Please try again.')
     } finally {
       setBusy(false)
     }
@@ -80,16 +109,44 @@ export default function AdminPage() {
     try {
       await deleteDictionaryTerm(id)
       setTerms((prev) => prev.filter((e) => e.id !== id))
-    } catch {
-      setError('Could not remove the term. Please try again.')
+    } catch (e) {
+      handleError(e, 'Could not remove the term. Please try again.')
     } finally {
       setBusy(false)
     }
   }
 
+  if (signedOut) {
+    return (
+      <div className="space-y-5">
+        <h1 className="text-xl font-bold">Allergen dictionary (admin)</h1>
+        {error && (
+          <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+        <div className="card space-y-3">
+          <p className="text-sm text-slate-500">
+            Only SafeBite admins can change the allergen dictionary.
+          </p>
+          <button className="btn-primary w-full" onClick={startSignIn}>
+            Sign in with Microsoft
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-bold">Allergen dictionary (admin)</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-bold">Allergen dictionary (admin)</h1>
+        {signInEnabled && !loading && (
+          <button className="text-sm text-slate-600 hover:underline" onClick={signOut}>
+            Sign out
+          </button>
+        )}
+      </div>
       <p className="text-sm text-slate-500">
         Maps hidden ingredient names to allergens. SafeBite keeps its own dictionary
         because product databases don’t consistently identify hidden allergen names.

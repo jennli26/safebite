@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   web:
@@ -56,3 +60,138 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+
+  server-sql:
+    name: Server tests on SQL Server
+    runs-on: ubuntu-latest
+    services:
+      sql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: Ci-only-Passw0rd
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Ci-only-Passw0rd -Q 'SELECT 1' -b"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm test
+        env:
+          AZURE_SQL_SERVER: localhost
+          AZURE_SQL_DATABASE: master
+          AZURE_SQL_USER: sa
+          AZURE_SQL_PASSWORD: Ci-only-Passw0rd
+          AZURE_SQL_TRUST_SERVER_CERTIFICATE: 'true'
+
+  infra:
+    name: Check Azure files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: az bicep build --file infra/main.bicep --stdout > /dev/null
+      - run: bash -n infra/setup.sh
+
+  image:
+    name: Backend image
+    needs: [server, server-sql]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Name the image
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}-server" >> "$GITHUB_ENV"
+      - name: Build
+        run: docker build -f server/Dockerfile -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" .
+      - name: Check that it starts
+        run: |
+          docker run -d --name api -p 4000:4000 -e SAFEBITE_DB=/tmp/test.db "$IMAGE:latest"
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://localhost:4000/api/allergens > /dev/null ||
+            { docker logs api; exit 1; }
+      - name: Publish
+        if: env.PUBLISH == 'true'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:latest"
+
+  # Runs once infra/setup.sh has been run and its variables added (docs/azure.md).
+  deploy:
+    name: Deploy to Azure
+    needs: [web, mobile, infra, image]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    concurrency: azure
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      API_URL: ${{ vars.API_URL }}
+      WEB_URL: ${{ vars.WEB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the web app
+        run: npm run build
+        env:
+          VITE_API_BASE: ${{ vars.API_URL }}/api
+          VITE_ENTRA_CLIENT_ID: ${{ vars.ENTRA_CLIENT_ID }}
+          VITE_ENTRA_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy the backend
+        run: |
+          az containerapp update --name safebite-api --resource-group "$RESOURCE_GROUP" \
+            --image "ghcr.io/${GITHUB_REPOSITORY,,}-server:$GITHUB_SHA" --output none
+      - name: Get the web app's deployment token
+        id: web
+        run: |
+          token=$(az staticwebapp secrets list --name safebite-web --resource-group "$RESOURCE_GROUP" \
+            --query properties.apiKey --output tsv)
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+      - name: Deploy the web app
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.web.outputs.token }}
+          action: upload
+          app_location: dist
+          output_location: ''
+          skip_app_build: true
+          skip_api_build: true
+      - name: Check the live site
+        run: |
+          curl -fsS --retry 5 --retry-delay 10 --retry-all-errors "$WEB_URL" > /dev/null
+          # The first request can take a minute or two while the database wakes up.
+          curl -fsS --max-time 150 --retry 3 --retry-delay 10 --retry-all-errors "$API_URL/api/allergens" > /dev/null
+          for path in admin/terms profiles check/history; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' "$API_URL/api/$path")
+            case "$status" in
+              401 | 503) ;;
+              *) echo "::error::/api/$path answered $status without signing in"; exit 1 ;;
+            esac
+          done

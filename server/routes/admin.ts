@@ -18,10 +18,8 @@ import type {
 
 const router = Router()
 
-function getTerm(id: string): DictionaryTerm | undefined {
-  return db.prepare('SELECT * FROM allergen_terms WHERE id = ?').get(id) as
-    | DictionaryTerm
-    | undefined
+function getTerm(id: string): Promise<DictionaryTerm | undefined> {
+  return db.get<DictionaryTerm>('SELECT * FROM allergen_terms WHERE id = @id', { id })
 }
 
 function rowToTerm(row: DictionaryTerm): DictionaryTerm {
@@ -35,28 +33,36 @@ function rowToTerm(row: DictionaryTerm): DictionaryTerm {
   }
 }
 
-router.get<{}, TermsResponse>('/terms', (req, res) => {
-  const rows = db
-    .prepare('SELECT * FROM allergen_terms ORDER BY allergen_id, term')
-    .all() as unknown as DictionaryTerm[]
+router.get<{}, TermsResponse>('/terms', async (req, res) => {
+  const rows = await db.all<DictionaryTerm>(
+    'SELECT * FROM allergen_terms ORDER BY allergen_id, term'
+  )
   res.json({ terms: rows.map(rowToTerm) })
 })
 
-router.post<{}, TermResponse | ErrorResponse, Partial<CreateTermRequest>>('/terms', (req, res) => {
+router.post<{}, TermResponse | ErrorResponse, Partial<CreateTermRequest>>('/terms', async (req, res) => {
   const { term, allergen_id, match_type = 'contains', risk_level = 'high' } = req.body || {}
   if (!term || !allergen_id) {
     return res.status(400).json({ error: 'term and allergen_id are required' })
   }
   const id = makeId('term')
-  db.prepare(
+  await db.run(
     `INSERT INTO allergen_terms (id, term, allergen_id, match_type, risk_level, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(id, term.toLowerCase().trim(), allergen_id, match_type, risk_level, new Date().toISOString())
-  res.status(201).json({ term: rowToTerm(getTerm(id)!) })
+     VALUES (@id, @term, @allergen_id, @match_type, @risk_level, @created_at)`,
+    {
+      id,
+      term: term.toLowerCase().trim(),
+      allergen_id,
+      match_type,
+      risk_level,
+      created_at: new Date().toISOString()
+    }
+  )
+  res.status(201).json({ term: rowToTerm((await getTerm(id))!) })
 })
 
-router.put<{ id: string }, TermResponse | ErrorResponse, UpdateTermRequest>('/terms/:id', (req, res) => {
-  const existing = getTerm(req.params.id)
+router.put<{ id: string }, TermResponse | ErrorResponse, UpdateTermRequest>('/terms/:id', async (req, res) => {
+  const existing = await getTerm(req.params.id)
   if (!existing) return res.status(404).json({ error: 'term_not_found' })
   const body = req.body || {}
   const merged = {
@@ -65,15 +71,17 @@ router.put<{ id: string }, TermResponse | ErrorResponse, UpdateTermRequest>('/te
     match_type: body.match_type ?? existing.match_type,
     risk_level: body.risk_level ?? existing.risk_level
   }
-  db.prepare(
-    'UPDATE allergen_terms SET term = ?, allergen_id = ?, match_type = ?, risk_level = ? WHERE id = ?'
-  ).run(merged.term, merged.allergen_id, merged.match_type, merged.risk_level, req.params.id)
-  res.json({ term: rowToTerm(getTerm(req.params.id)!) })
+  await db.run(
+    `UPDATE allergen_terms SET term = @term, allergen_id = @allergen_id,
+       match_type = @match_type, risk_level = @risk_level WHERE id = @id`,
+    { ...merged, id: req.params.id }
+  )
+  res.json({ term: rowToTerm((await getTerm(req.params.id))!) })
 })
 
-router.delete<{ id: string }, DeletedResponse | ErrorResponse>('/terms/:id', (req, res) => {
-  const info = db.prepare('DELETE FROM allergen_terms WHERE id = ?').run(req.params.id)
-  if (info.changes === 0) return res.status(404).json({ error: 'term_not_found' })
+router.delete<{ id: string }, DeletedResponse | ErrorResponse>('/terms/:id', async (req, res) => {
+  const deleted = await db.run('DELETE FROM allergen_terms WHERE id = @id', { id: req.params.id })
+  if (deleted === 0) return res.status(404).json({ error: 'term_not_found' })
   res.json({ deleted: req.params.id })
 })
 
