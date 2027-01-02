@@ -1,6 +1,6 @@
 # SafeBite Backend
 
-Express API (SQLite locally, Azure SQL when hosted) for the SafeBite allergy checker, implementing the product
+Express API (SQLite locally, PostgreSQL when hosted) for the SafeBite allergy checker, implementing the product
 spec (`../../safebite_barcode_allergy_checker_spec.md`, sections 10–12).
 
 ## Run
@@ -24,8 +24,8 @@ developing, copy `.env.example` to `.env`, which sets `DEV_ADMIN=true`.
 |----------|---------|
 | `PORT` | Port to listen on (default 4000) |
 | `SAFEBITE_DB` | Path of the SQLite file |
-| `AZURE_SQL_SERVER`, `AZURE_SQL_DATABASE` | Use Azure SQL instead of SQLite |
-| `AZURE_CLIENT_ID` | Managed identity that signs in to Azure SQL |
+| `DATABASE_URL` | Use PostgreSQL instead of SQLite, as `postgres://user:password@host/database`. Leave out the password to sign in to Azure with a managed identity |
+| `AZURE_CLIENT_ID` | The managed identity to sign in with |
 | `ALLOWED_ORIGINS` | Comma-separated sites allowed to call the API (default: any) |
 | `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ADMIN_OBJECT_IDS` | Who may use the admin endpoints |
 | `DEV_ADMIN` | `true` skips admin sign-in; ignored when `NODE_ENV` is `production` |
@@ -96,12 +96,13 @@ Admin only: send a Microsoft Entra ID access token as `Authorization: Bearer …
 
 The database defaults to `server/safebite.db`. Set `SAFEBITE_DB` to use another
 path. SQLite foreign-key enforcement and write-ahead logging (WAL) are enabled
-when the backend opens the database. `db/sqlite.ts` and `db/mssql.ts` hold the two
-versions of the schema; change both together. The tables below show SQLite types.
+when the backend opens the database. SQLite and PostgreSQL share one schema, in
+`db/schema.ts`. All queries are in `store.ts`; the rest of the backend does not use
+SQL, so another kind of database would only replace that file and `db/`.
 
-Tables mirror spec §10 and map directly onto the recommended PostgreSQL design.
+Tables mirror spec §10 and use the recommended PostgreSQL design.
 All identifiers and timestamps are stored as `TEXT`; timestamps use ISO 8601.
-Boolean values use SQLite integers (`0` or `1`), and array/object values use
+Boolean values use integers (`0` or `1`), and array/object values use
 JSON-encoded `TEXT`.
 
 ### `users`

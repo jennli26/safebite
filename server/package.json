@@ -11,21 +11,22 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env index.ts",
     "dev": "node --watch --env-file-if-exists=.env index.ts",
-    "seed": "node --env-file-if-exists=.env db.ts --seed",
+    "seed": "node --env-file-if-exists=.env db/setup.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
+    "@azure/identity": "^4.14.1",
     "cors": "^2.8.5",
     "express": "^5.3.0",
     "jose": "^6.3.1",
-    "mssql": "^12.8.10"
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
-    "@types/mssql": "^12.3.2",
     "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
     "typescript": "~5.9.2"
   }
 }

@@ -1,7 +1,7 @@
 // SafeBite backend entrypoint: starts the server.
 
 import app from './app.ts'
-import { ready } from './db.ts'
+import { ready } from './store.ts'
 
 const PORT = process.env.PORT || 4000
 

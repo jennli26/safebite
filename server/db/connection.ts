@@ -1,27 +1,29 @@
-// Persistence for the SafeBite backend.
+// The SQL database connection: chooses a driver, then creates and seeds the tables.
 //
 // Tables mirror the spec data model (section 10): users, profiles, products
 // (a lookup cache), allergens, allergen_terms (the synonym dictionary), and
 // check_results. Local development and tests use SQLite so the backend runs with
-// zero external setup; setting AZURE_SQL_SERVER switches to Azure SQL.
+// zero external setup; setting DATABASE_URL switches to PostgreSQL.
+//
+// Only store.ts should import this file.
 
-import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { MAJOR_ALLERGENS, ALLERGEN_DICTIONARY } from './data/seed.ts'
-import { createMssqlDriver } from './db/mssql.ts'
-import { createSqliteDriver } from './db/sqlite.ts'
-import type { Driver, Queries } from './db/types.ts'
+import { MAJOR_ALLERGENS, ALLERGEN_DICTIONARY } from '../data/seed.ts'
+import { makeId } from './ids.ts'
+import { createPostgresDriver } from './postgres.ts'
+import { createSqliteDriver } from './sqlite.ts'
+import type { Driver, Queries } from './types.ts'
 
 function chooseDriver(): Driver {
-  const { AZURE_SQL_SERVER, SAFEBITE_DB, NODE_ENV } = process.env
-  if (AZURE_SQL_SERVER) return createMssqlDriver(AZURE_SQL_SERVER)
+  const { DATABASE_URL, SAFEBITE_DB, NODE_ENV } = process.env
+  if (DATABASE_URL) return createPostgresDriver(DATABASE_URL)
   // A container's disk is temporary, so falling back silently would lose data.
   if (NODE_ENV === 'production' && !SAFEBITE_DB) {
-    throw new Error('Set AZURE_SQL_SERVER (or SAFEBITE_DB for a SQLite file) in production')
+    throw new Error('Set DATABASE_URL (or SAFEBITE_DB for a SQLite file) in production')
   }
   const here = dirname(fileURLToPath(import.meta.url))
-  return createSqliteDriver(SAFEBITE_DB || join(here, 'safebite.db'))
+  return createSqliteDriver(SAFEBITE_DB || join(here, '..', 'safebite.db'))
 }
 
 const driver = chooseDriver()
@@ -32,8 +34,8 @@ async function seed(tx: Queries): Promise<void> {
   for (const a of MAJOR_ALLERGENS) {
     await tx.run(
       `INSERT INTO allergens (id, name, category)
-       SELECT @id, @name, @category
-       WHERE NOT EXISTS (SELECT 1 FROM allergens WHERE id = @id)`,
+       VALUES (@id, @name, @category)
+       ON CONFLICT (id) DO NOTHING`,
       { id: a.id, name: a.name, category: a.category }
     )
   }
@@ -60,11 +62,7 @@ async function seed(tx: Queries): Promise<void> {
 }
 
 async function countRows(tx: Queries, table: 'allergen_terms' | 'profiles'): Promise<number> {
-  return (await tx.get<{ c: number }>(`SELECT COUNT(*) AS c FROM ${table}`))!.c
-}
-
-export function makeId(prefix: string): string {
-  return `${prefix}_${randomUUID()}`
+  return (await tx.get<{ c: number }>(`SELECT CAST(COUNT(*) AS INTEGER) AS c FROM ${table}`))!.c
 }
 
 // Connects and prepares the tables once. A failed attempt is forgotten so the
@@ -81,19 +79,10 @@ export function ready(): Promise<void> {
   return setup
 }
 
-const db = {
-  limitClause: driver.limitClause,
-  all: (async (sql, params) => (await ready(), driver.all(sql, params))) as Queries['all'],
-  get: (async (sql, params) => (await ready(), driver.get(sql, params))) as Queries['get'],
-  run: (async (sql, params) => (await ready(), driver.run(sql, params))) as Queries['run'],
+export const db: Queries & { name: string; close(): Promise<void> } = {
+  name: driver.name,
+  all: async (sql, params) => (await ready(), driver.all(sql, params)),
+  get: async (sql, params) => (await ready(), driver.get(sql, params)),
+  run: async (sql, params) => (await ready(), driver.run(sql, params)),
   close: () => driver.close()
 }
-
-// Allow `node db.ts --seed` to (re)initialize the database from the CLI.
-if (process.argv.includes('--seed')) {
-  await ready()
-  console.log(`SafeBite database ready (${driver.name})`)
-  await db.close()
-}
-
-export default db

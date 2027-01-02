@@ -2,14 +2,17 @@
 # Creates SafeBite's Azure resources. Run it in Azure Cloud Shell (Bash); see
 # docs/azure.md. It is safe to run again.
 #
-# Optional settings:
-#   LOCATION=eastus2 WEB_LOCATION=eastus2 GITHUB_REPO=owner/name ./infra/setup.sh
+# Optional settings (SUBSCRIPTION is the name or ID to use, if you have several):
+#   SUBSCRIPTION=... ./infra/setup.sh
+#   LOCATION=eastus2 WEB_LOCATION=eastus2 DB_LOCATION=eastus2 \
+#     GITHUB_REPO=owner/name ./infra/setup.sh
 set -euo pipefail
 
 GITHUB_REPO="${GITHUB_REPO:-jennli26/safebite}"
 RESOURCE_GROUP="${RESOURCE_GROUP:-safebite}"
 LOCATION="${LOCATION:-westus2}"
 WEB_LOCATION="${WEB_LOCATION:-westus2}"
+DB_LOCATION="${DB_LOCATION:-northcentralus}"
 SIGN_IN_APP_NAME="SafeBite Admin"
 GRAPH="https://graph.microsoft.com/v1.0"
 
@@ -18,6 +21,7 @@ say() { printf '\n==> %s\n' "$*"; }
 fail() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
 
 say "Checking your Azure account"
+[ -z "${SUBSCRIPTION:-}" ] || az account set --subscription "$SUBSCRIPTION"
 TENANT_ID=$(az account show --query tenantId -o tsv)
 SUBSCRIPTION_ID=$(az account show --query id -o tsv)
 echo "Subscription: $(az account show --query name -o tsv)"
@@ -50,8 +54,8 @@ if [ -z "$SIGN_IN_APP_ID" ]; then
 fi
 [ -n "$SIGN_IN_APP_ID" ] || echo "WARNING: couldn't register the sign-in app, so admin access stays closed."
 
-say "Creating Azure resources (about 5 to 10 minutes)"
-for provider in Microsoft.App Microsoft.Sql Microsoft.Web Microsoft.ManagedIdentity; do
+say "Creating Azure resources (about 10 to 15 minutes)"
+for provider in Microsoft.App Microsoft.DBforPostgreSQL Microsoft.Web Microsoft.ManagedIdentity; do
   az provider register --namespace "$provider" --wait
 done
 az group create --name "$RESOURCE_GROUP" --location "$LOCATION" -o none
@@ -60,11 +64,33 @@ CURRENT_IMAGE=$(az resource show --resource-group "$RESOURCE_GROUP" --name safeb
   --resource-type Microsoft.App/containerApps --query 'properties.template.containers[0].image' -o tsv 2>/dev/null) || true
 OUT=$(az deployment group create --resource-group "$RESOURCE_GROUP" --name safebite \
   --template-file infra/main.bicep --query properties.outputs -o json --parameters \
-  location="$LOCATION" webLocation="$WEB_LOCATION" image="${CURRENT_IMAGE:-$IMAGE}" \
-  sqlAdminLogin="$USER_LOGIN" sqlAdminObjectId="$USER_ID" \
+  location="$LOCATION" webLocation="$WEB_LOCATION" databaseLocation="$DB_LOCATION" image="${CURRENT_IMAGE:-$IMAGE}" \
+  databaseAdminLogin="$USER_LOGIN" databaseAdminObjectId="$USER_ID" \
   entraClientId="$SIGN_IN_APP_ID" adminObjectIds="$USER_ID" githubSubjects="$SUBJECTS")
 output() { jq -r ".$1.value" <<<"$OUT"; }
 WEB_URL=$(output webUrl)
+
+say "Giving the backend access to its database"
+APP_USER=$(output appIdentityName)
+export PGHOST PGUSER="$USER_LOGIN" PGPASSWORD PGSSLMODE=require
+PGHOST=$(output databaseHost)
+PGPASSWORD=$(az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv)
+# A new database administrator can take a few minutes to be recognized.
+for attempt in {1..20}; do
+  psql -d postgres -qtAc 'SELECT 1' >/dev/null 2>"/tmp/safebite-psql.log" && break
+  [ "$attempt" -lt 20 ] || fail "Couldn't sign in to the database: $(cat /tmp/safebite-psql.log)
+Wait a few minutes and run this script again."
+  sleep 15
+done
+psql -d postgres -qtA -v ON_ERROR_STOP=1 -v app="$APP_USER" -v oid="$(output appIdentityObjectId)" >/dev/null <<'SQL'
+SELECT pgaadauth_create_principal_with_oid(:'app', :'oid', 'service', false, false)
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app');
+SQL
+# The backend creates its own tables, and so owns them.
+psql -d "$(output databaseName)" -q -v ON_ERROR_STOP=1 -v app="$APP_USER" <<'SQL'
+GRANT USAGE, CREATE ON SCHEMA public TO :"app";
+SQL
+unset PGPASSWORD
 
 if [ -n "$SIGN_IN_APP_ID" ]; then
   say "Connecting admin sign-in to ${WEB_URL}"
@@ -102,31 +128,21 @@ declare -A VARS=(
   [WEB_URL]="$WEB_URL"
   [ENTRA_CLIENT_ID]="$SIGN_IN_APP_ID"
 )
-APP_USER=$(output appIdentityName)
 
 cat <<TEXT
 
-Azure is ready. Two steps are left.
+Azure is ready. One step is left.
 
-1. Give the backend access to its database.
-   Azure portal > SQL databases > safebite > Query editor. Sign in with
-   Microsoft Entra, allow your IP address if asked, and run:
-
-     IF USER_ID(N'${APP_USER}') IS NULL CREATE USER [${APP_USER}] FROM EXTERNAL PROVIDER;
-     ALTER ROLE db_datareader ADD MEMBER [${APP_USER}];
-     ALTER ROLE db_datawriter ADD MEMBER [${APP_USER}];
-     ALTER ROLE db_ddladmin ADD MEMBER [${APP_USER}];
-
-2. Add these in GitHub: Settings > Secrets and variables > Actions > Variables.
-   They are identifiers, not secrets.
+Add these in GitHub: Settings > Secrets and variables > Actions > Variables.
+They are identifiers, not secrets.
 
 TEXT
 for name in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_RESOURCE_GROUP API_URL WEB_URL ENTRA_CLIENT_ID; do
-  [ -z "${VARS[$name]}" ] || printf '     %-22s %s\n' "$name" "${VARS[$name]}"
+  [ -z "${VARS[$name]}" ] || printf '  %-22s %s\n' "$name" "${VARS[$name]}"
 done
 cat <<TEXT
 
-   Then open Actions > CI > Run workflow (branch: main).
+Then open Actions > CI > Run workflow (branch: main).
 
 SafeBite will be at ${WEB_URL}
 TEXT

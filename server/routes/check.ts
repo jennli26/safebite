@@ -6,20 +6,17 @@
 //   GET  /api/check/history      recent check results, admin only (spec section 14, v1.1)
 
 import { Router } from 'express'
-import db from '../db.ts'
-import { makeId } from '../db.ts'
+import { getCachedProduct, getProfile, listChecks, saveCheck } from '../store.ts'
 import { requireAdmin } from '../auth.ts'
-import { lookupProduct, getCachedProduct, LOOKUP_STATUS } from '../services/productService.ts'
+import { lookupProduct, LOOKUP_STATUS } from '../services/productService.ts'
 import { checkAllergens, normalizeText } from '../services/matcher.ts'
-import { getProfile, allProfileAllergies } from './profiles.ts'
-import type { CheckResultRow } from '../db-types.ts'
+import { allProfileAllergies } from './profiles.ts'
 import type {
   AllergyContext,
   BarcodeCheckRequest,
   BarcodeCheckResponse,
   CheckHistoryResponse,
   CheckResponse,
-  CheckResult,
   ConfirmCheckRequest,
   ConfirmCheckResponse,
   ErrorResponse,
@@ -64,32 +61,6 @@ async function resolveAllergyContext(body: AllergyContext): Promise<ResolvedCont
     includeTraces: body.include_traces === undefined ? true : !!body.include_traces,
     profile: null
   }
-}
-
-async function persistResult({
-  profileId,
-  barcode,
-  result
-}: {
-  profileId?: string
-  barcode?: string | null
-  result: CheckResult
-}): Promise<string> {
-  const id = makeId('check')
-  await db.run(
-    `INSERT INTO check_results (id, profile_id, barcode, result, matched_allergens, warnings, created_at)
-     VALUES (@id, @profile_id, @barcode, @result, @matched_allergens, @warnings, @created_at)`,
-    {
-      id,
-      profile_id: profileId || null,
-      barcode: barcode ? String(barcode) : null,
-      result: result.result,
-      matched_allergens: JSON.stringify(result.matchedAllergens),
-      warnings: JSON.stringify(result.warnings),
-      created_at: new Date().toISOString()
-    }
-  )
-  return id
 }
 
 // --- POST /api/check/barcode ---------------------------------------------
@@ -162,7 +133,7 @@ router.post<
     includeTraces: ctx.includeTraces
   })
 
-  const checkId = await persistResult({
+  const checkId = await saveCheck({
     profileId: ctx.profile?.id,
     barcode: product.barcode,
     result
@@ -198,7 +169,7 @@ router.post<{}, CheckResponse | ErrorResponse, Partial<IngredientsCheckRequest>>
     includeTraces: ctx.includeTraces
   })
 
-  const checkId = await persistResult({
+  const checkId = await saveCheck({
     profileId: ctx.profile?.id,
     barcode: body.barcode || null,
     result
@@ -223,23 +194,7 @@ router.get<{}, CheckHistoryResponse | ErrorResponse>('/history', requireAdmin, a
     return res.status(400).json({ error: 'profile_id must be a single value' })
   }
   const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 25, 1), 100)
-  const rows = await db.all<CheckResultRow>(
-    `SELECT * FROM check_results ${profile_id ? 'WHERE profile_id = @profile_id' : ''}
-     ORDER BY created_at DESC ${db.limitClause}`,
-    profile_id ? { profile_id, limit } : { limit }
-  )
-
-  res.json({
-    history: rows.map((r) => ({
-      id: r.id,
-      profile_id: r.profile_id,
-      barcode: r.barcode,
-      result: r.result,
-      matched_allergens: JSON.parse(r.matched_allergens || '[]'),
-      warnings: JSON.parse(r.warnings || '[]'),
-      created_at: r.created_at
-    }))
-  })
+  res.json({ history: await listChecks(limit, profile_id) })
 })
 
 export default router

@@ -1,13 +1,16 @@
 // Azure resources for SafeBite, chosen to stay within free allowances:
 //   web app   Static Web Apps (Free plan)
 //   backend   Container Apps, scaled to zero when idle
-//   database  Azure SQL Database free offer, paused when its allowance runs out
+//   database  PostgreSQL Flexible Server, smallest size (free for 12 months)
 //
 // Deployed by infra/setup.sh. No passwords: the backend and GitHub Actions each
 // sign in with their own managed identity.
 
-@description('Region for the backend and database.')
+@description('Region for the backend.')
 param location string = resourceGroup().location
+
+@description('Region for the database. Student subscriptions may allow it in fewer regions.')
+param databaseLocation string = 'northcentralus'
 
 @description('Region for the web app. Static Web Apps supports only a few.')
 @allowed(['westus2', 'centralus', 'eastus2', 'westeurope', 'eastasia'])
@@ -17,10 +20,10 @@ param webLocation string = 'westus2'
 param image string
 
 @description('Sign-in name of the person who administers the database.')
-param sqlAdminLogin string
+param databaseAdminLogin string
 
 @description('Entra object ID of that person.')
-param sqlAdminObjectId string
+param databaseAdminObjectId string
 
 @description('Entra application ID for admin sign-in. Empty keeps admin endpoints closed.')
 param entraClientId string = ''
@@ -73,52 +76,66 @@ resource deployRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 
 // --- Database -------------------------------------------------------------------
 
-resource sqlServer 'Microsoft.Sql/servers@2025-01-01' = {
-  name: 'safebite-sql-${suffix}'
-  location: location
+// These settings match the 12-month free allowance: one B1ms server running all
+// month with 32 GB of storage. A larger size or a second server is billed.
+resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
+  name: 'safebite-db-${suffix}'
+  location: databaseLocation
+  sku: {
+    name: 'Standard_B1ms'
+    tier: 'Burstable'
+  }
   properties: {
-    minimalTlsVersion: '1.2'
-    administrators: {
-      administratorType: 'ActiveDirectory'
-      azureADOnlyAuthentication: true
-      principalType: 'User'
-      login: sqlAdminLogin
-      sid: sqlAdminObjectId
+    version: '16'
+    storage: {
+      storageSizeGB: 32
+      autoGrow: 'Disabled'
+    }
+    backup: {
+      backupRetentionDays: 7
+      geoRedundantBackup: 'Disabled'
+    }
+    highAvailability: {
+      mode: 'Disabled'
+    }
+    authConfig: {
+      activeDirectoryAuth: 'Enabled'
+      passwordAuth: 'Disabled'
       tenantId: tenant().tenantId
+    }
+    network: {
+      publicNetworkAccess: 'Enabled'
     }
   }
 }
 
-// Container Apps on the free plan has no fixed address, so the firewall admits
-// Azure as a whole. Signing in still needs an Entra identity the database knows.
-resource allowAzure 'Microsoft.Sql/servers/firewallRules@2025-01-01' = {
-  parent: sqlServer
-  name: 'AllowAllWindowsAzureIps'
+// The server accepts one change at a time, so each step waits for the last.
+resource database 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = {
+  parent: postgres
+  name: databaseName
+}
+
+// The backend has no fixed address, so the firewall admits Azure as a whole.
+// Signing in still needs an Entra identity the database knows.
+resource allowAzure 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
+  parent: postgres
+  name: 'AllowAzure'
   properties: {
     startIpAddress: '0.0.0.0'
     endIpAddress: '0.0.0.0'
   }
+  dependsOn: [database]
 }
 
-resource database 'Microsoft.Sql/servers/databases@2025-01-01' = {
-  parent: sqlServer
-  name: databaseName
-  location: location
-  sku: {
-    name: 'GP_S_Gen5'
-    tier: 'GeneralPurpose'
-    family: 'Gen5'
-    capacity: 1
-  }
+resource databaseAdmin 'Microsoft.DBforPostgreSQL/flexibleServers/administrators@2024-08-01' = {
+  parent: postgres
+  name: databaseAdminObjectId
   properties: {
-    useFreeLimit: true
-    // Pause until next month instead of charging when the free amount is used.
-    freeLimitExhaustionBehavior: 'AutoPause'
-    autoPauseDelay: 60
-    minCapacity: json('0.5')
-    maxSizeBytes: 34359738368
-    requestedBackupStorageRedundancy: 'Local'
+    principalName: databaseAdminLogin
+    principalType: 'User'
+    tenantId: tenant().tenantId
   }
+  dependsOn: [allowAzure]
 }
 
 // --- Web app --------------------------------------------------------------------
@@ -179,8 +196,11 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
           }
           env: [
             { name: 'PORT', value: '4000' }
-            { name: 'AZURE_SQL_SERVER', value: sqlServer.properties.fullyQualifiedDomainName }
-            { name: 'AZURE_SQL_DATABASE', value: database.name }
+            // No password: the backend signs in with its managed identity.
+            {
+              name: 'DATABASE_URL'
+              value: 'postgres://${appIdentity.name}@${postgres.properties.fullyQualifiedDomainName}/${databaseName}'
+            }
             { name: 'AZURE_CLIENT_ID', value: appIdentity.properties.clientId }
             { name: 'ALLOWED_ORIGINS', value: 'https://${web.properties.defaultHostname}' }
             { name: 'ENTRA_TENANT_ID', value: tenant().tenantId }
@@ -200,6 +220,8 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
 
 output appIdentityName string = appIdentity.name
 output deployClientId string = deployIdentity.properties.clientId
-output sqlServerName string = sqlServer.name
+output appIdentityObjectId string = appIdentity.properties.principalId
+output databaseHost string = postgres.properties.fullyQualifiedDomainName
+output databaseName string = databaseName
 output apiUrl string = 'https://${api.properties.configuration.ingress.fqdn}'
 output webUrl string = 'https://${web.properties.defaultHostname}'
