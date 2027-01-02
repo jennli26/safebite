@@ -1,7 +1,7 @@
 // Azure resources for SafeBite, chosen to stay within free allowances:
 //   web app   Static Web Apps (Free plan)
 //   backend   Container Apps, scaled to zero when idle
-//   database  PostgreSQL Flexible Server, smallest size (free for 12 months)
+//   database  Cosmos DB free tier, capped at the free throughput
 //
 // Deployed by infra/setup.sh. No passwords: the backend and GitHub Actions each
 // sign in with their own managed identity.
@@ -9,8 +9,8 @@
 @description('Region for the backend.')
 param location string = resourceGroup().location
 
-@description('Region for the database. Student subscriptions may allow it in fewer regions.')
-param databaseLocation string = 'northcentralus'
+@description('Region for the database.')
+param databaseLocation string = resourceGroup().location
 
 @description('Region for the web app. Static Web Apps supports only a few.')
 @allowed(['westus2', 'centralus', 'eastus2', 'westeurope', 'eastasia'])
@@ -19,11 +19,8 @@ param webLocation string = 'westus2'
 @description('Backend container image, for example ghcr.io/owner/safebite-server:latest.')
 param image string
 
-@description('Sign-in name of the person who administers the database.')
-param databaseAdminLogin string
-
-@description('Entra object ID of that person.')
-param databaseAdminObjectId string
+@description('Entra object ID of the person who may browse the data in the portal.')
+param ownerObjectId string
 
 @description('Entra application ID for admin sign-in. Empty keeps admin endpoints closed.')
 param entraClientId string = ''
@@ -76,66 +73,103 @@ resource deployRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 
 // --- Database -------------------------------------------------------------------
 
-// These settings match the 12-month free allowance: one B1ms server running all
-// month with 32 GB of storage. A larger size or a second server is billed.
-resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
+// The free tier covers 1,000 RU/s and 25 GB for the life of the account. It can only
+// be turned on when the account is created, for one account per subscription.
+resource cosmos 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
   name: 'safebite-db-${suffix}'
   location: databaseLocation
-  sku: {
-    name: 'Standard_B1ms'
-    tier: 'Burstable'
-  }
+  kind: 'GlobalDocumentDB'
   properties: {
-    version: '16'
-    storage: {
-      storageSizeGB: 32
-      autoGrow: 'Disabled'
+    databaseAccountOfferType: 'Standard'
+    enableFreeTier: true
+    // Azure refuses anything that would go past the free throughput.
+    capacity: {
+      totalThroughputLimit: 1000
     }
-    backup: {
-      backupRetentionDays: 7
-      geoRedundantBackup: 'Disabled'
+    locations: [
+      {
+        locationName: databaseLocation
+        failoverPriority: 0
+        isZoneRedundant: false
+      }
+    ]
+    consistencyPolicy: {
+      defaultConsistencyLevel: 'Session'
     }
-    highAvailability: {
-      mode: 'Disabled'
-    }
-    authConfig: {
-      activeDirectoryAuth: 'Enabled'
-      passwordAuth: 'Disabled'
-      tenantId: tenant().tenantId
-    }
-    network: {
-      publicNetworkAccess: 'Enabled'
+    // No keys: everyone signs in with Entra and needs a role below.
+    disableLocalAuth: true
+    minimalTlsVersion: 'Tls12'
+    backupPolicy: {
+      type: 'Periodic'
+      periodicModeProperties: {
+        // Two copies are free.
+        backupIntervalInMinutes: 1440
+        backupRetentionIntervalInHours: 48
+        backupStorageRedundancy: 'Local'
+      }
     }
   }
 }
 
-// The server accepts one change at a time, so each step waits for the last.
-resource database 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = {
-  parent: postgres
+resource database 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases@2024-05-15' = {
+  parent: cosmos
   name: databaseName
+  properties: {
+    resource: {
+      id: databaseName
+    }
+    // Shared by all the containers.
+    options: {
+      throughput: 1000
+    }
+  }
 }
 
-// The backend has no fixed address, so the firewall admits Azure as a whole.
-// Signing in still needs an Entra identity the database knows.
-resource allowAzure 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
-  parent: postgres
-  name: 'AllowAzure'
-  properties: {
-    startIpAddress: '0.0.0.0'
-    endIpAddress: '0.0.0.0'
+// Keep in step with CONTAINERS in server/store/cosmos.ts.
+var containers = [
+  { name: 'reference', partitionKey: '/kind' }
+  { name: 'profiles', partitionKey: '/id' }
+  { name: 'products', partitionKey: '/id' }
+  { name: 'checks', partitionKey: '/id' }
+]
+
+resource databaseContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers@2024-05-15' = [
+  for item in containers: {
+    parent: database
+    name: item.name
+    properties: {
+      resource: {
+        id: item.name
+        partitionKey: {
+          paths: [item.partitionKey]
+          kind: 'Hash'
+        }
+      }
+    }
   }
-  dependsOn: [database]
+]
+
+// Built-in role that can read and write items, but not change the account.
+var dataContributorRoleId = '00000000-0000-0000-0000-000000000002'
+
+resource appDataRole 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-05-15' = {
+  parent: cosmos
+  name: guid(cosmos.id, appIdentity.id, dataContributorRoleId)
+  properties: {
+    principalId: appIdentity.properties.principalId
+    roleDefinitionId: '${cosmos.id}/sqlRoleDefinitions/${dataContributorRoleId}'
+    scope: cosmos.id
+  }
 }
 
-resource databaseAdmin 'Microsoft.DBforPostgreSQL/flexibleServers/administrators@2024-08-01' = {
-  parent: postgres
-  name: databaseAdminObjectId
+resource ownerDataRole 'Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments@2024-05-15' = {
+  parent: cosmos
+  name: guid(cosmos.id, ownerObjectId, dataContributorRoleId)
   properties: {
-    principalName: databaseAdminLogin
-    principalType: 'User'
-    tenantId: tenant().tenantId
+    principalId: ownerObjectId
+    roleDefinitionId: '${cosmos.id}/sqlRoleDefinitions/${dataContributorRoleId}'
+    scope: cosmos.id
   }
-  dependsOn: [allowAzure]
 }
 
 // --- Web app --------------------------------------------------------------------
@@ -196,11 +230,8 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
           }
           env: [
             { name: 'PORT', value: '4000' }
-            // No password: the backend signs in with its managed identity.
-            {
-              name: 'DATABASE_URL'
-              value: 'postgres://${appIdentity.name}@${postgres.properties.fullyQualifiedDomainName}/${databaseName}'
-            }
+            { name: 'COSMOS_ENDPOINT', value: cosmos.properties.documentEndpoint }
+            { name: 'COSMOS_DATABASE', value: databaseName }
             { name: 'AZURE_CLIENT_ID', value: appIdentity.properties.clientId }
             { name: 'ALLOWED_ORIGINS', value: 'https://${web.properties.defaultHostname}' }
             { name: 'ENTRA_TENANT_ID', value: tenant().tenantId }
@@ -216,12 +247,9 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
       }
     }
   }
+  dependsOn: [databaseContainers, appDataRole]
 }
 
-output appIdentityName string = appIdentity.name
 output deployClientId string = deployIdentity.properties.clientId
-output appIdentityObjectId string = appIdentity.properties.principalId
-output databaseHost string = postgres.properties.fullyQualifiedDomainName
-output databaseName string = databaseName
 output apiUrl string = 'https://${api.properties.configuration.ingress.fqdn}'
 output webUrl string = 'https://${web.properties.defaultHostname}'

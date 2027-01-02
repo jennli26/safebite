@@ -6,7 +6,7 @@
 //   GET  /api/check/history      recent check results, admin only (spec section 14, v1.1)
 
 import { Router } from 'express'
-import { getCachedProduct, getProfile, listChecks, saveCheck } from '../store.ts'
+import store from '../store/index.ts'
 import { requireAdmin } from '../auth.ts'
 import { lookupProduct, LOOKUP_STATUS } from '../services/productService.ts'
 import { checkAllergens, normalizeText } from '../services/matcher.ts'
@@ -45,7 +45,7 @@ const LOOKUP_ERROR_MSG =
 // so anonymous clients can still run checks (spec section 7.4).
 async function resolveAllergyContext(body: AllergyContext): Promise<ResolvedContext> {
   if (body.profile_id) {
-    const profile = await getProfile(body.profile_id)
+    const profile = await store.getProfile(body.profile_id)
     if (profile) {
       return {
         allergies: allProfileAllergies(profile),
@@ -111,7 +111,7 @@ router.post<
   }
 
   // Prefer the cached product from the prior lookup; re-fetch if needed.
-  let product = await getCachedProduct(barcode)
+  let product = await store.getCachedProduct(barcode)
   if (!product) {
     const lookup = await lookupProduct(barcode)
     if (lookup.status === LOOKUP_STATUS.NOT_FOUND) {
@@ -133,7 +133,7 @@ router.post<
     includeTraces: ctx.includeTraces
   })
 
-  const checkId = await saveCheck({
+  const checkId = await store.saveCheck({
     profileId: ctx.profile?.id,
     barcode: product.barcode,
     result
@@ -169,7 +169,7 @@ router.post<{}, CheckResponse | ErrorResponse, Partial<IngredientsCheckRequest>>
     includeTraces: ctx.includeTraces
   })
 
-  const checkId = await saveCheck({
+  const checkId = await store.saveCheck({
     profileId: ctx.profile?.id,
     barcode: body.barcode || null,
     result
@@ -194,7 +194,7 @@ router.get<{}, CheckHistoryResponse | ErrorResponse>('/history', requireAdmin, a
     return res.status(400).json({ error: 'profile_id must be a single value' })
   }
   const limit = Math.min(Math.max(parseInt(String(req.query.limit), 10) || 25, 1), 100)
-  res.json({ history: await listChecks(limit, profile_id) })
+  res.json({ history: await store.listChecks(limit, profile_id) })
 })
 
 export default router

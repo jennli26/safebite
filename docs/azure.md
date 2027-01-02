@@ -3,7 +3,7 @@
 ```text
 Browser ──> Static Web Apps (React)
    │
-   └──────> Container Apps (Express) ──> Azure Database for PostgreSQL
+   └──────> Container Apps (Express) ──> Cosmos DB
                      │
                      └──> Open Food Facts
 
@@ -14,7 +14,7 @@ GitHub Actions: test ─> build image ─> GitHub Container Registry ─> deploy
 |---|---|---|
 | Web app | Static Web Apps, Free plan | Hosting and HTTPS |
 | Backend | Container Apps, scales to zero | 180,000 vCPU-seconds a month, about 200 active hours at 0.25 vCPU |
-| Database | Azure Database for PostgreSQL, Flexible Server | 750 hours a month of one B1ms server and 32 GB, **for 12 months** |
+| Database | Cosmos DB free tier | 1,000 RU/s and 25 GB, for the life of the account |
 
 There are no stored passwords. The backend and GitHub Actions each sign in with a
 managed identity.
@@ -37,8 +37,8 @@ managed identity.
    If you have more than one subscription, run `SUBSCRIPTION=<id> ./infra/setup.sh`.
 4. **Add the GitHub variables** the script prints, then run the workflow.
 
-The database goes in `northcentralus` and everything else in `westus2`. To change
-that, set `DB_LOCATION`, `LOCATION` or `WEB_LOCATION` when running the script.
+Everything goes in `westus2`. To change that, set `LOCATION`, `WEB_LOCATION` or
+`DB_LOCATION` when running the script.
 
 Later pushes to `main` deploy by themselves once the tests pass.
 
@@ -48,16 +48,16 @@ For the mobile app, set `EXPO_PUBLIC_API_BASE` to the `API_URL` value plus `/api
 
 - **Slow first visit.** After a quiet period the backend needs a little time to start.
   Open the site shortly before showing it to someone.
-- **The database is free for 12 months, then billed.** The time normally runs from when
-  the Azure account was opened. Set a reminder for month 10 and a budget alert in
-  **Cost Management**. Creating a second PostgreSQL server, or a larger one, is billed
-  straight away.
+- **Keeping the database free.** The account is capped at the free 1,000 RU/s, and
+  SafeBite is far from 25 GB. Each subscription gets one free tier account, and it can't
+  be turned on later. To confirm it, open the Cosmos DB account in the portal and check
+  that **Free Tier Discount** says **Opted In**.
+- **Looking at the data.** Open the Cosmos DB account > **Data Explorer**. Your account
+  has access; there are no keys.
 - **Backend costs.** It runs one small instance at most, but it can go past the free
   grant if the site is busy all month.
-- **Moving the database.** For another PostgreSQL host, such as Neon, change
-  `DATABASE_URL` on the `safebite-api` container app and store it there as a secret,
-  since it will contain a password. For something else, such as Cosmos DB, rewrite
-  `server/store.ts`.
+- **Changing database.** Only `server/store/` knows about Cosmos DB. Another database
+  needs a file there that provides the functions in `store/types.ts`.
 - **More admins.** Add their Entra object IDs, separated by commas, to
   `ADMIN_OBJECT_IDS` on the `safebite-api` container app.
 - **Remove everything.** `az group delete --name safebite`, then delete the
@@ -70,4 +70,5 @@ For the mobile app, set `EXPO_PUBLIC_API_BASE` to the `API_URL` value plus `/api
 | `RequestDisallowedByAzure` or a region error | Student subscriptions limit regions. In the portal, open **Policy** > **Assignments** to see the allowed ones, run `az group delete --name safebite`, then run `LOCATION=<region> WEB_LOCATION=<region> DB_LOCATION=<region> ./infra/setup.sh`. |
 | Couldn't register the sign-in app | Your school restricts this. The site works, but the admin page stays closed. |
 | `No matching federated identity record found` | Compare the subject in the error with the `github-0` and `github-1` credentials on the `safebite-deploy-…` identity. |
-| `password authentication failed` or `permission denied for schema public` in the backend log | Run `./infra/setup.sh` again to restore the backend's database access. |
+| An error about the free tier already being used | The subscription has another free tier Cosmos DB account. Delete that one if you don't need it. |
+| `Request blocked by Auth` in the backend log | Database access can take a few minutes to start working. If it lasts, run `./infra/setup.sh` again. |

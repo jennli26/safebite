@@ -61,18 +61,17 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
 
-  server-postgres:
-    name: Server tests on PostgreSQL
+  server-cosmos:
+    name: Server tests on Cosmos DB
     runs-on: ubuntu-latest
     services:
-      postgres:
-        image: postgres:16
+      cosmos:
+        image: mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-latest
         env:
-          POSTGRES_PASSWORD: ci-only
+          PROTOCOL: http
         ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+          - 8081:8081
+          - 8080:8080
     defaults:
       run:
         working-directory: server
@@ -84,9 +83,13 @@ jobs:
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
+      - name: Wait for the emulator
+        run: curl -fsS --retry 60 --retry-delay 2 --retry-all-errors http://localhost:8080/ready
       - run: npm test
         env:
-          DATABASE_URL: postgres://postgres:ci-only@localhost/postgres?sslmode=disable
+          COSMOS_ENDPOINT: http://localhost:8081
+          # The emulator's published key, the same for everyone. Not a secret.
+          COSMOS_KEY: C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==
 
   infra:
     name: Check Azure files
@@ -98,7 +101,7 @@ jobs:
 
   image:
     name: Backend image
-    needs: [server, server-postgres]
+    needs: [server, server-cosmos]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -180,7 +183,7 @@ jobs:
       - name: Check the live site
         run: |
           curl -fsS --retry 5 --retry-delay 10 --retry-all-errors "$WEB_URL" > /dev/null
-          # The first request starts the backend and creates the tables.
+          # The first request starts the backend and adds the starting data.
           curl -fsS --max-time 150 --retry 3 --retry-delay 10 --retry-all-errors "$API_URL/api/allergens" > /dev/null
           for path in admin/terms profiles check/history; do
             status=$(curl -s -o /dev/null -w '%{http_code}' "$API_URL/api/$path")

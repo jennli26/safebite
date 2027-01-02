@@ -3,7 +3,7 @@
 // Returns a normalized Product plus a status describing the outcome. Successful
 // lookups are cached in the products table so repeat scans avoid a round trip.
 
-import { cacheProduct, getCachedProduct } from '../store.ts'
+import store from '../store/index.ts'
 import type { LookupStatus, Product } from '../../shared/api-types.ts'
 
 const OFF_BASE = 'https://world.openfoodfacts.org/api/v2/product'
@@ -92,11 +92,11 @@ export async function lookupProduct(barcode: string): Promise<LookupResult> {
     const product = mapProduct(clean, data.product)
     // The cache only saves a round trip, so failing to write it must not
     // fail the lookup.
-    await cacheProduct(product).catch((e) => console.error('[safebite] product cache write failed:', e))
+    await store.cacheProduct(product).catch((e) => console.error('[safebite] product cache write failed:', e))
     return { status: LOOKUP_STATUS.FOUND, product }
   } catch (e) {
     // Network failure: fall back to a cached copy if we have one.
-    const cached = await getCachedProduct(clean)
+    const cached = await store.getCachedProduct(clean)
     if (cached) return { status: LOOKUP_STATUS.FOUND, product: cached, from_cache: true }
     return { status: LOOKUP_STATUS.ERROR }
   }

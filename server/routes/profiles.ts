@@ -1,7 +1,7 @@
 // Allergy profile CRUD (spec sections 7.4 and 9.5, data model section 10).
 
 import { Router } from 'express'
-import { createProfile, deleteProfile, getProfile, listProfiles, updateProfile } from '../store.ts'
+import store from '../store/index.ts'
 import type {
   CreateProfileRequest,
   DeletedResponse,
@@ -21,11 +21,11 @@ export function allProfileAllergies(profile: Profile | null | undefined): string
 }
 
 router.get<{}, ProfilesResponse>('/', async (req, res) => {
-  res.json({ profiles: await listProfiles() })
+  res.json({ profiles: await store.listProfiles() })
 })
 
 router.get<{ id: string }, ProfileResponse | ErrorResponse>('/:id', async (req, res) => {
-  const profile = await getProfile(req.params.id)
+  const profile = await store.getProfile(req.params.id)
   if (!profile) return res.status(404).json({ error: 'profile_not_found' })
   res.json({ profile })
 })
@@ -40,7 +40,7 @@ router.post<{}, ProfileResponse, CreateProfileRequest>('/', async (req, res) => 
     user_id = null
   } = req.body || {}
 
-  const profile = await createProfile({
+  const profile = await store.createProfile({
     user_id,
     profile_name,
     allergies,
@@ -52,7 +52,7 @@ router.post<{}, ProfileResponse, CreateProfileRequest>('/', async (req, res) => 
 })
 
 router.put<{ id: string }, ProfileResponse | ErrorResponse, UpdateProfileRequest>('/:id', async (req, res) => {
-  const existing = await getProfile(req.params.id)
+  const existing = await store.getProfile(req.params.id)
   if (!existing) return res.status(404).json({ error: 'profile_not_found' })
 
   const body = req.body || {}
@@ -66,12 +66,12 @@ router.put<{ id: string }, ProfileResponse | ErrorResponse, UpdateProfileRequest
       body.include_traces === undefined ? existing.include_traces : !!body.include_traces
   }
 
-  await updateProfile(profile)
+  await store.updateProfile(profile)
   res.json({ profile })
 })
 
 router.delete<{ id: string }, DeletedResponse | ErrorResponse>('/:id', async (req, res) => {
-  if (!(await deleteProfile(req.params.id))) return res.status(404).json({ error: 'profile_not_found' })
+  if (!(await store.deleteProfile(req.params.id))) return res.status(404).json({ error: 'profile_not_found' })
   res.json({ deleted: req.params.id })
 })
 

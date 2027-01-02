@@ -1,16 +1,17 @@
 // End-to-end API tests. They use in-memory SQLite by default; CI also runs them
-// against PostgreSQL by setting DATABASE_URL.
+// against the Cosmos DB emulator by setting COSMOS_ENDPOINT.
 
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { ALLERGEN_DICTIONARY } from '../data/seed.ts'
 
 process.env.SAFEBITE_DB = ':memory:'
 process.env.DEV_ADMIN = 'true'
 
 const { default: app } = await import('../app.ts')
-const { closeStore, ready } = await import('../store.ts')
+const { default: store } = await import('../store/index.ts')
 
 const realFetch = globalThis.fetch
 let server: Server
@@ -24,7 +25,7 @@ before(async () => {
 after(async () => {
   globalThis.fetch = realFetch
   server.close()
-  await closeStore()
+  await store.close()
 })
 
 async function call(method: string, path: string, body?: unknown) {
@@ -45,14 +46,18 @@ function stubProduct(product: Record<string, unknown> | Error) {
 }
 
 test('setup can run again without duplicating data', async () => {
-  await ready()
+  await store.ready()
   const { data } = await call('GET', '/allergens')
   assert.deepEqual(
     data.allergens.slice(0, 9).map((a: { id: string }) => a.id),
     ['milk', 'egg', 'fish', 'shellfish', 'tree_nut', 'peanut', 'wheat', 'soy', 'sesame']
   )
   assert.equal(data.allergens.length, 9)
-  assert.ok(data.dictionary.length > 50)
+  const stored = data.dictionary.map((t: any) => `${t.allergen_id}|${t.term}`)
+  for (const { allergen, term } of ALLERGEN_DICTIONARY) {
+    assert.ok(stored.includes(`${allergen}|${term}`), `${term} is missing`)
+  }
+  assert.equal(stored.length, new Set(stored).size)
 })
 
 test('manual check finds an allergen and is saved to history', async () => {
@@ -88,6 +93,17 @@ test('a scanned product is cached, refreshed, and used when the lookup is down',
   assert.equal(cached.data.product.ingredients_text, 'oats, peanuts')
   const confirmed = await call('POST', '/check/confirm', { barcode, allergies: ['peanut'] })
   assert.equal(confirmed.data.result, 'contains_allergen')
+})
+
+test('handles barcodes and ids with unusual characters', async () => {
+  const barcode = `odd/${Date.now()}?#`
+  stubProduct({ product_name: 'Odd', ingredients_text: 'oats' })
+  await call('POST', '/check/barcode', { barcode })
+  stubProduct(new Error('offline'))
+  const cached = await call('POST', '/check/barcode', { barcode })
+  assert.equal(cached.data.product.barcode, barcode)
+  assert.equal((await call('GET', '/profiles/a%2Fb%3F')).status, 404)
+  assert.equal((await call('DELETE', '/admin/terms/a%2Fb%3F')).status, 404)
 })
 
 test('admin can add, edit and remove a term', async () => {

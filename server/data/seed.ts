@@ -3,7 +3,7 @@
 // The 9 major U.S. allergens (spec section 6) and the allergen synonym
 // dictionary (spec section 7.6). This mirrors the frontend's allergens.ts so
 // the two stay in agreement, but the server treats the database as the source
-// of truth once seeded (see db/connection.ts).
+// of truth once seeded (see store/).
 
 import type { Allergen, RiskLevelOption } from '../../shared/api-types.ts'
 

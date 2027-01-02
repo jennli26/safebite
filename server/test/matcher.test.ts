@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 process.env.SAFEBITE_DB = ':memory:'
 
 const { checkAllergens, normalizeText, RESULT } = await import('../services/matcher.ts')
-const { closeStore } = await import('../store.ts')
-after(closeStore)
+const { default: store } = await import('../store/index.ts')
+after(() => store.close())
 
 test('normalizeText lowercases and strips punctuation', () => {
   assert.equal(normalizeText('Ingredients: Milk, EGGS (powder).'), 'milk eggs powder')

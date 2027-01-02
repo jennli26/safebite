@@ -12,7 +12,7 @@ GITHUB_REPO="${GITHUB_REPO:-jennli26/safebite}"
 RESOURCE_GROUP="${RESOURCE_GROUP:-safebite}"
 LOCATION="${LOCATION:-westus2}"
 WEB_LOCATION="${WEB_LOCATION:-westus2}"
-DB_LOCATION="${DB_LOCATION:-northcentralus}"
+DB_LOCATION="${DB_LOCATION:-westus2}"
 SIGN_IN_APP_NAME="SafeBite Admin"
 GRAPH="https://graph.microsoft.com/v1.0"
 
@@ -26,7 +26,6 @@ TENANT_ID=$(az account show --query tenantId -o tsv)
 SUBSCRIPTION_ID=$(az account show --query id -o tsv)
 echo "Subscription: $(az account show --query name -o tsv)"
 USER_ID=$(az ad signed-in-user show --query id -o tsv)
-USER_LOGIN=$(az ad signed-in-user show --query userPrincipalName -o tsv)
 
 say "Checking the GitHub repository and backend image"
 IMAGE_REPO="$(echo "$GITHUB_REPO" | tr '[:upper:]' '[:lower:]')-server"
@@ -55,7 +54,7 @@ fi
 [ -n "$SIGN_IN_APP_ID" ] || echo "WARNING: couldn't register the sign-in app, so admin access stays closed."
 
 say "Creating Azure resources (about 10 to 15 minutes)"
-for provider in Microsoft.App Microsoft.DBforPostgreSQL Microsoft.Web Microsoft.ManagedIdentity; do
+for provider in Microsoft.App Microsoft.DocumentDB Microsoft.Web Microsoft.ManagedIdentity; do
   az provider register --namespace "$provider" --wait
 done
 az group create --name "$RESOURCE_GROUP" --location "$LOCATION" -o none
@@ -65,32 +64,10 @@ CURRENT_IMAGE=$(az resource show --resource-group "$RESOURCE_GROUP" --name safeb
 OUT=$(az deployment group create --resource-group "$RESOURCE_GROUP" --name safebite \
   --template-file infra/main.bicep --query properties.outputs -o json --parameters \
   location="$LOCATION" webLocation="$WEB_LOCATION" databaseLocation="$DB_LOCATION" image="${CURRENT_IMAGE:-$IMAGE}" \
-  databaseAdminLogin="$USER_LOGIN" databaseAdminObjectId="$USER_ID" \
+  ownerObjectId="$USER_ID" \
   entraClientId="$SIGN_IN_APP_ID" adminObjectIds="$USER_ID" githubSubjects="$SUBJECTS")
 output() { jq -r ".$1.value" <<<"$OUT"; }
 WEB_URL=$(output webUrl)
-
-say "Giving the backend access to its database"
-APP_USER=$(output appIdentityName)
-export PGHOST PGUSER="$USER_LOGIN" PGPASSWORD PGSSLMODE=require
-PGHOST=$(output databaseHost)
-PGPASSWORD=$(az account get-access-token --resource-type oss-rdbms --query accessToken -o tsv)
-# A new database administrator can take a few minutes to be recognized.
-for attempt in {1..20}; do
-  psql -d postgres -qtAc 'SELECT 1' >/dev/null 2>"/tmp/safebite-psql.log" && break
-  [ "$attempt" -lt 20 ] || fail "Couldn't sign in to the database: $(cat /tmp/safebite-psql.log)
-Wait a few minutes and run this script again."
-  sleep 15
-done
-psql -d postgres -qtA -v ON_ERROR_STOP=1 -v app="$APP_USER" -v oid="$(output appIdentityObjectId)" >/dev/null <<'SQL'
-SELECT pgaadauth_create_principal_with_oid(:'app', :'oid', 'service', false, false)
-WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'app');
-SQL
-# The backend creates its own tables, and so owns them.
-psql -d "$(output databaseName)" -q -v ON_ERROR_STOP=1 -v app="$APP_USER" <<'SQL'
-GRANT USAGE, CREATE ON SCHEMA public TO :"app";
-SQL
-unset PGPASSWORD
 
 if [ -n "$SIGN_IN_APP_ID" ]; then
   say "Connecting admin sign-in to ${WEB_URL}"

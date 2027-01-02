@@ -4,7 +4,7 @@
 // allergen names from the database (the spec's source of truth, section
 // 7.6 / 9.6) instead of localStorage.
 
-import { listAllergens, listMatchTerms } from '../store.ts'
+import store from '../store/index.ts'
 import type { SeedTerm } from '../data/seed.ts'
 import type {
   CheckResult,
@@ -67,13 +67,13 @@ export function normalizeText(text: Text): string {
 
 // An empty dictionary would report every product as clear, so treat it as a fault.
 async function getDictionary(): Promise<SeedTerm[]> {
-  const terms = await listMatchTerms()
+  const terms = await store.listMatchTerms()
   if (terms.length === 0) throw new Error('allergen dictionary is empty')
   return terms
 }
 
 async function getAllergenNames(): Promise<Map<string, string>> {
-  return new Map((await listAllergens()).map((a) => [a.id, a.name]))
+  return new Map((await store.listAllergens()).map((a) => [a.id, a.name]))
 }
 
 function allergenName(names: Map<string, string>, id: string): string {

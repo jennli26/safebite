@@ -1,7 +1,7 @@
 // SafeBite backend app (spec sections 12-13).
 //
 // Express API exposing barcode lookup, allergen matching, profiles, and the
-// admin allergen dictionary. See store.ts for persistence and auth.ts for
+// admin allergen dictionary. See store/ for persistence and auth.ts for
 // admin access.
 
 import express, { type NextFunction, type Request, type Response } from 'express'
