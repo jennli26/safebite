@@ -61,20 +61,18 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
 
-  server-sql:
-    name: Server tests on SQL Server
+  server-postgres:
+    name: Server tests on PostgreSQL
     runs-on: ubuntu-latest
     services:
-      sql:
-        image: mcr.microsoft.com/mssql/server:2022-latest
+      postgres:
+        image: postgres:16
         env:
-          ACCEPT_EULA: Y
-          MSSQL_SA_PASSWORD: Ci-only-Passw0rd
+          POSTGRES_PASSWORD: ci-only
         ports:
-          - 1433:1433
+          - 5432:5432
         options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Ci-only-Passw0rd -Q 'SELECT 1' -b"
-          --health-interval 5s --health-timeout 5s --health-retries 30
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
     defaults:
       run:
         working-directory: server
@@ -88,11 +86,7 @@ jobs:
       - run: npm ci
       - run: npm test
         env:
-          AZURE_SQL_SERVER: localhost
-          AZURE_SQL_DATABASE: master
-          AZURE_SQL_USER: sa
-          AZURE_SQL_PASSWORD: Ci-only-Passw0rd
-          AZURE_SQL_TRUST_SERVER_CERTIFICATE: 'true'
+          DATABASE_URL: postgres://postgres:ci-only@localhost/postgres?sslmode=disable
 
   infra:
     name: Check Azure files
@@ -104,7 +98,7 @@ jobs:
 
   image:
     name: Backend image
-    needs: [server, server-sql]
+    needs: [server, server-postgres]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -186,7 +180,7 @@ jobs:
       - name: Check the live site
         run: |
           curl -fsS --retry 5 --retry-delay 10 --retry-all-errors "$WEB_URL" > /dev/null
-          # The first request can take a minute or two while the database wakes up.
+          # The first request starts the backend and creates the tables.
           curl -fsS --max-time 150 --retry 3 --retry-delay 10 --retry-all-errors "$API_URL/api/allergens" > /dev/null
           for path in admin/terms profiles check/history; do
             status=$(curl -s -o /dev/null -w '%{http_code}' "$API_URL/api/$path")

@@ -1,5 +1,5 @@
 // Row shapes for tables whose stored form differs from the API model: arrays are
-// JSON-encoded TEXT and booleans are 0/1 integers (see migrate() in db.ts).
+// JSON-encoded TEXT and booleans are 0/1 integers (see db/schema.ts).
 
 import type { ResultType, RiskLevel } from '../shared/api-types.ts'
 

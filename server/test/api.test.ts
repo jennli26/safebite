@@ -1,5 +1,5 @@
 // End-to-end API tests. They use in-memory SQLite by default; CI also runs them
-// against SQL Server by setting AZURE_SQL_SERVER.
+// against PostgreSQL by setting DATABASE_URL.
 
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -10,7 +10,7 @@ process.env.SAFEBITE_DB = ':memory:'
 process.env.DEV_ADMIN = 'true'
 
 const { default: app } = await import('../app.ts')
-const { default: db, ready } = await import('../db.ts')
+const { closeStore, ready } = await import('../store.ts')
 
 const realFetch = globalThis.fetch
 let server: Server
@@ -24,7 +24,7 @@ before(async () => {
 after(async () => {
   globalThis.fetch = realFetch
   server.close()
-  await db.close()
+  await closeStore()
 })
 
 async function call(method: string, path: string, body?: unknown) {

@@ -1,7 +1,7 @@
-// The small async interface every database driver implements.
+// The small async interface both SQL drivers implement.
 //
-// Queries use named parameters (`@name`) and SQL that both SQLite and SQL Server
-// accept. The few things that differ live in the driver files.
+// Queries use named parameters (`@name`) and SQL that both SQLite and PostgreSQL
+// accept.
 
 export type Params = Record<string, string | number | null>
 
@@ -13,11 +13,12 @@ export interface Queries {
 }
 
 export interface Driver extends Queries {
-  name: 'sqlite' | 'mssql'
-  /** Appended after ORDER BY to cap the row count at `@limit`. */
-  limitClause: string
+  name: 'sqlite' | 'postgres'
   connect(): Promise<void>
-  /** Creates missing tables, then runs setup work, in one transaction that no other instance can interleave with. */
+  /**
+   * Creates missing tables, then runs setup work, in one transaction that no
+   * other instance can interleave with.
+   */
   exclusive(work: (tx: Queries) => Promise<void>): Promise<void>
   close(): Promise<void>
 }
