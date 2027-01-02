@@ -12,7 +12,7 @@ GITHUB_REPO="${GITHUB_REPO:-jennli26/safebite}"
 RESOURCE_GROUP="${RESOURCE_GROUP:-safebite}"
 LOCATION="${LOCATION:-westus2}"
 WEB_LOCATION="${WEB_LOCATION:-westus2}"
-DB_LOCATION="${DB_LOCATION:-northcentralus}"
+DB_LOCATION="${DB_LOCATION:-canadacentral}"
 SIGN_IN_APP_NAME="SafeBite Admin"
 GRAPH="https://graph.microsoft.com/v1.0"
 

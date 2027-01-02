@@ -79,14 +79,14 @@ resource deployRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 // These settings match the 12-month free allowance: one B1ms server running all
 // month with 32 GB of storage. A larger size or a second server is billed.
 resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
-  name: 'safebite-db-${suffix}'
+  name: 'safebite-app-${suffix}'
   location: databaseLocation
   sku: {
     name: 'Standard_B1ms'
     tier: 'Burstable'
   }
   properties: {
-    version: '16'
+    version: '19'
     storage: {
       storageSizeGB: 32
       autoGrow: 'Disabled'
